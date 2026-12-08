@@ -208,3 +208,99 @@ def test_missing_current_rto_is_marked_unknown_not_success(
     assert row["current_rpo_missing"] is False
     assert body["kpis"]["rpo_unknown"] == 0
     assert body["kpis"]["rpo_gaps"] == 0  # current meets required
+
+
+def test_beyond_scale_current_capability_is_a_measured_gap_not_unknown(
+    client, make_user, make_client_org, make_system, auth
+):
+    """
+    «более 7 суток» (Q79) means the current capability is known to be worse than
+    the longest option — a measured worst case, not missing data. It must keep
+    the pre-change beyond-scale behaviour: a gap of at least 168 − required,
+    and it must not be counted as unknown.
+
+    Oracle: all-«Крайне высокий» availability from 30 minutes → required RTO = 0.5/3 h.
+    """
+    org = make_client_org("Ромашка")
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+    survey = client.post(
+        "/api/surveys", json={"system_id": str(make_system(org, "ERP").id)}, headers=headers
+    ).json()
+    _fill(client, headers, survey["id"], "Крайне высокий", "более 7 суток", "24 часа")
+
+    body = client.get("/api/analytics", headers=headers).json()
+    assert len(body["recovery"]) == 1
+    row = body["recovery"][0]
+    assert row["current_rto_beyond_scale"] is True
+    assert row["current_rto_missing"] is False
+    assert row["rto_gap"] == round(168 - 0.5 / 3, 4)
+    assert body["kpis"]["rto_unknown"] == 0
+    assert body["kpis"]["rto_gaps"] == 1
+
+
+def test_missing_current_rpo_is_marked_unknown_not_success(
+    client, make_user, make_client_org, make_system, auth
+):
+    """
+    Mirror of the Q79 case for Q80: a calculated required RPO (integrity matrix,
+    part 4) with an unanswered Q80 must surface as unknown, not as success.
+
+    Oracle: all-«Крайне высокий» integrity from 2 minutes → required RPO = (2/60)/3 h.
+    """
+    org = make_client_org("Ромашка")
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+    survey = client.post(
+        "/api/surveys", json={"system_id": str(make_system(org, "ERP").id)}, headers=headers
+    ).json()
+    answers = [
+        {"question_code": code, "level": "Крайне высокий"} for code in codes_for(4, "financial")
+    ]
+    answers.append({"question_code": 79, "text": "24 часа"})  # Q80 deliberately omitted
+    response = client.patch(
+        f"/api/surveys/{survey['id']}/answers", json={"answers": answers}, headers=headers
+    )
+    assert response.status_code == 200
+
+    body = client.get("/api/analytics", headers=headers).json()
+    assert len(body["recovery"]) == 1
+    row = body["recovery"][0]
+    assert row["required_rpo"] == round((2 / 60) / 3, 4)
+    assert row["current_rpo"] is None
+    assert row["current_rpo_missing"] is True
+    assert row["rpo_gap"] is None  # Unknown, not zero
+    assert row["current_rto_missing"] is False  # no required RTO calculated here
+    assert body["kpis"]["rpo_unknown"] == 1
+    assert body["kpis"]["rpo_gaps"] == 0
+    assert body["kpis"]["rto_unknown"] == 0
+
+
+def test_analytics_response_is_reproducible(
+    client, make_user, make_client_org, make_system, auth
+):
+    """The same stored answers must yield the identical analytics document,
+    including the unknown/gap flags, on every call."""
+    org = make_client_org("Ромашка")
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+
+    missing = client.post(
+        "/api/surveys", json={"system_id": str(make_system(org, "ERP").id)}, headers=headers
+    ).json()
+    answers = [
+        {"question_code": code, "level": "Крайне высокий"} for code in codes_for(3, "financial")
+    ]
+    client.patch(
+        f"/api/surveys/{missing['id']}/answers", json={"answers": answers}, headers=headers
+    )
+    measured = client.post(
+        "/api/surveys", json={"system_id": str(make_system(org, "Портал").id)}, headers=headers
+    ).json()
+    _fill(client, headers, measured["id"], "Крайне высокий", "24 часа", "24 часа")
+
+    first = client.get("/api/analytics", headers=headers).json()
+    second = client.get("/api/analytics", headers=headers).json()
+    assert first == second
+    assert first["kpis"]["rto_unknown"] == 1
+    assert first["kpis"]["rto_gaps"] == 1
