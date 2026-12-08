@@ -58,6 +58,11 @@ jobs:
           mkdir -p ../artifacts
           python -m pytest --junitxml=../artifacts/backend-junit.xml -q
 
+      - name: Deliberate fail (red-path proof)
+        run: |
+          echo "Intentional CI failure to prove blocking jobs go red"
+          exit 1
+
       - name: Upload backend test report
         if: always()
         uses: actions/upload-artifact@v4
