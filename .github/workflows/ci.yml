@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Throwaway CI-only secrets — never production credentials.
+  JWT_SECRET: test-secret-that-is-long-enough-for-hs256
+  EVIDENCE_DIR: /tmp/bia-test-evidence
+  DATABASE_URL: postgresql+psycopg://bia:bia@localhost:5432/bia_test
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bia
+          POSTGRES_PASSWORD: bia
+          POSTGRES_DB: bia_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bia -d bia_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Alembic upgrade on empty database
+        run: python -m app.cli migrate
+
+      - name: Fail if models and migrations differ
+        run: alembic check
+
+      - name: Run pytest
+        run: |
+          mkdir -p ../artifacts
+          python -m pytest --junitxml=../artifacts/backend-junit.xml -q
+
+      - name: Upload backend test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-junit
+          path: artifacts/backend-junit.xml
+          if-no-files-found: warn
+
+  frontend:
+    name: Frontend typecheck and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend and frontend images
+        run: docker compose build
+
+  dependency-audit:
+    name: Dependency vulnerability scan (reported)
+    runs-on: ubuntu-latest
+    # Reported until Kimi / SME decide whether findings block merges.
+    # Job still fails on findings so the result is visible; do not mark
+    # this job required until that decision is recorded.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: pip-audit
+        working-directory: backend
+        run: |
+          pip install pip-audit
+          mkdir -p ../artifacts
+          pip-audit -r requirements.txt --format json -o ../artifacts/pip-audit.json
+          pip-audit -r requirements.txt
+
+      - name: npm audit (production)
+        working-directory: frontend
+        run: |
+          npm ci
+          mkdir -p ../artifacts
+          npm audit --omit=dev --json > ../artifacts/npm-audit.json
+          npm audit --omit=dev
+
+      - name: Upload audit artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audits
+          path: |
+            artifacts/pip-audit.json
+            artifacts/npm-audit.json
+          if-no-files-found: warn
