@@ -11,6 +11,16 @@ import type { Answer, Issue, SurveyDetail, Template } from "../lib/types";
 
 const AUTOSAVE_DELAY_MS = 700;
 
+function confirmAction(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (window.confirm(message)) {
+      resolve(true);
+    } else {
+      resolve(false);
+    }
+  });
+}
+
 export default function SurveyPage() {
   const { surveyId } = useParams<{ surveyId: string }>();
   const { user } = useAuth();
@@ -38,17 +48,23 @@ export default function SurveyPage() {
   const flush = useCallback(async () => {
     if (!surveyId || pending.current.size === 0) return;
     const batch = [...pending.current.values()];
-    pending.current = new Map();
+    // Keep pending until PATCH succeeds; on failure re-merge so retry can resend
     setSaving("saving");
     try {
       const updated = await api.patch<SurveyDetail>(`/surveys/${surveyId}/answers`, {
         answers: batch,
       });
+      // Only clear pending on success
+      pending.current = new Map();
       setSurvey(updated);
       setSaving("saved");
     } catch (err) {
       setSaving("error");
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
+      // Re-merge failed batch back into pending so edits aren't silently dropped
+      for (const ans of batch) {
+        pending.current.set(ans.question_code, ans);
+      }
     }
   }, [surveyId]);
 
@@ -94,6 +110,15 @@ export default function SurveyPage() {
 
   async function act(action: "submit" | "reopen" | "review") {
     if (!surveyId) return;
+    // Confirm one-way actions
+    let confirmed = true;
+    if (action === "submit") {
+      confirmed = await confirmAction("Отправить опрос на рассмотрение? После отправки изменить ответы нельзя без возврата в работу.");
+    } else if (action === "review") {
+      confirmed = await confirmAction("Принять опрос? Это действие нельзя отменить.");
+    }
+    if (!confirmed) return;
+
     await flush();
     setError(null);
     try {
@@ -112,6 +137,8 @@ export default function SurveyPage() {
     questionsByPart.set(question.part, [...(questionsByPart.get(question.part) ?? []), question]);
   }
 
+  const saveStatusText = saving === "saving" ? "Сохранение…" : saving === "saved" ? "Сохранено" : saving === "error" ? "Ошибка сохранения" : "";
+
   return (
     <div className="page survey">
       <div className="survey-main">
@@ -128,10 +155,8 @@ export default function SurveyPage() {
             </p>
           </div>
           <div className="actions">
-            <span className={`save save-${saving}`}>
-              {saving === "saving" && "Сохранение…"}
-              {saving === "saved" && "Сохранено"}
-              {saving === "error" && "Ошибка сохранения"}
+            <span className={`save save-${saving}`} aria-live="polite" aria-atomic="true">
+              {saveStatusText}
             </span>
             {survey.status === "draft" && !readOnly && (
               <button type="button" onClick={() => act("submit")}>

@@ -123,11 +123,16 @@ export default function SafeguardRow({
             )}
           </div>
         </div>
+        <label htmlFor={`sg${safeguard.id}-status`} className="sr-only">
+          Вердикт для меры {safeguard.id}
+        </label>
         <select
+          id={`sg${safeguard.id}-status`}
           className="sg-status"
           value={status}
           disabled={disabled}
           onChange={(e) => onChange({ status: e.target.value as ImplementationStatus })}
+          aria-label={`Вердикт для меры ${safeguard.id}`}
         >
           {STATUSES.map((value) => (
             <option key={value} value={value}>
@@ -143,26 +148,29 @@ export default function SafeguardRow({
 
           {needsWork && (
             <div className="remediation-fields">
-              <label>
+              <label htmlFor={`sg${safeguard.id}-owner`}>
                 Ответственный
                 <input
+                  id={`sg${safeguard.id}-owner`}
                   value={item?.owner ?? ""}
                   disabled={disabled}
                   onChange={(e) => onChange({ owner: e.target.value })}
                 />
               </label>
-              <label>
+              <label htmlFor={`sg${safeguard.id}-due_date`}>
                 Срок
                 <input
+                  id={`sg${safeguard.id}-due_date`}
                   type="date"
                   value={item?.due_date ?? ""}
                   disabled={disabled}
                   onChange={(e) => onChange({ due_date: e.target.value || null })}
                 />
               </label>
-              <label>
+              <label htmlFor={`sg${safeguard.id}-priority`}>
                 Приоритет
                 <select
+                  id={`sg${safeguard.id}-priority`}
                   value={item?.priority ?? ""}
                   disabled={disabled}
                   onChange={(e) => onChange({ priority: (e.target.value || null) as Priority | null })}
@@ -178,9 +186,10 @@ export default function SafeguardRow({
             </div>
           )}
 
-          <label>
+          <label htmlFor={`sg${safeguard.id}-notes`}>
             Комментарий
             <textarea
+              id={`sg${safeguard.id}-notes`}
               rows={2}
               value={item?.notes ?? ""}
               disabled={disabled}
@@ -197,7 +206,12 @@ export default function SafeguardRow({
                   </a>
                   <span className="muted small"> {fileSize(file.size_bytes)}</span>
                   {!disabled && (
-                    <button type="button" className="link" onClick={() => removeFile(file)}>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => removeFile(file)}
+                      aria-label={`Удалить файл ${file.filename}`}
+                    >
                       ×
                     </button>
                   )}
