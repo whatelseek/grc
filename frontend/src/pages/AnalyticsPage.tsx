@@ -25,6 +25,8 @@ interface Analytics {
     high_criticality: number;
     rto_gaps: number;
     rpo_gaps: number;
+    rto_unknown: number;
+    rpo_unknown: number;
   };
   criticality_profile: { band: string; count: number }[];
   collection: CollectionRow[];
@@ -106,6 +108,18 @@ export default function AnalyticsPage() {
           value={kpis.rpo_gaps}
           label={`${misses(kpis.rpo_gaps)} в расчётный RPO`}
           tone={kpis.rpo_gaps ? "critical" : "good"}
+        />
+        <Tile
+          value={kpis.rto_unknown}
+          label={`${systems(kpis.rto_unknown)} с неизвестным текущим RTO`}
+          tone={kpis.rto_unknown ? "serious" : "good"}
+          note={kpis.rto_unknown ? "Ответ на вопрос 79 не указан" : "Все текущие RTO указаны"}
+        />
+        <Tile
+          value={kpis.rpo_unknown}
+          label={`${systems(kpis.rpo_unknown)} с неизвестным текущим RPO`}
+          tone={kpis.rpo_unknown ? "serious" : "good"}
+          note={kpis.rpo_unknown ? "Ответ на вопрос 80 не указан" : "Все текущие RPO указаны"}
         />
       </section>
 

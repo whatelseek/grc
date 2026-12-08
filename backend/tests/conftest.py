@@ -45,14 +45,25 @@ def catalogue(clean_tables):
 @pytest.fixture(autouse=True)
 def clean_tables(schema):
     with engine.begin() as conn:
-        conn.execute(
-            text(
-                "truncate answers, survey_results, surveys, systems, evidence, "
-                "assessment_item_history, assessment_items, assessments, "
-                "framework_safeguards, framework_controls, frameworks, "
-                "user_clients, clients, users restart identity cascade"
+        # Use DELETE for SQLite compatibility (TRUNCATE is PostgreSQL-specific)
+        if engine.dialect.name == "sqlite":
+            tables = [
+                "answers", "survey_results", "surveys", "systems", "evidence",
+                "assessment_item_history", "assessment_items", "assessments",
+                "framework_safeguards", "framework_controls", "frameworks",
+                "user_clients", "clients", "users"
+            ]
+            for table in tables:
+                conn.execute(text(f"delete from {table}"))
+        else:
+            conn.execute(
+                text(
+                    "truncate answers, survey_results, surveys, systems, evidence, "
+                    "assessment_item_history, assessment_items, assessments, "
+                    "framework_safeguards, framework_controls, frameworks, "
+                    "user_clients, clients, users restart identity cascade"
+                )
             )
-        )
     yield
 
 

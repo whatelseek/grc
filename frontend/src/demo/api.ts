@@ -267,6 +267,11 @@ function analytics(clientId: string | null) {
       if (current === null) return null;
       return Math.round((current - required) * 10000) / 10000;
     };
+    const currentMissing = (required: number | null, current: number | null, beyond: boolean) => {
+      if (required === null) return false;
+      if (beyond) return false;
+      return current === null;
+    };
 
     if (result.rto_hours !== null || result.rpo_hours !== null) {
       const parent = system(survey.system_id);
@@ -279,10 +284,12 @@ function analytics(clientId: string | null) {
         required_rto: result.rto_hours,
         current_rto: currentRto.hours,
         current_rto_beyond_scale: currentRto.beyond,
+        current_rto_missing: currentMissing(result.rto_hours, currentRto.hours, currentRto.beyond),
         stated_rto: toHours(text(77), RTO_SCALE_HOURS).hours,
         required_rpo: result.rpo_hours,
         current_rpo: currentRpo.hours,
         current_rpo_beyond_scale: currentRpo.beyond,
+        current_rpo_missing: currentMissing(result.rpo_hours, currentRpo.hours, currentRpo.beyond),
         stated_rpo: toHours(text(78), RPO_SCALE_HOURS).hours,
         rto_gap: gap(result.rto_hours, currentRto.hours, currentRto.beyond),
         rpo_gap: gap(result.rpo_hours, currentRpo.hours, currentRpo.beyond),
@@ -301,6 +308,8 @@ function analytics(clientId: string | null) {
       high_criticality: profile["Высокий"] + profile["Крайне высокий"],
       rto_gaps: recovery.filter((row) => (row.rto_gap ?? 0) > 0).length,
       rpo_gaps: recovery.filter((row) => (row.rpo_gap ?? 0) > 0).length,
+      rto_unknown: recovery.filter((row) => row.current_rto_missing).length,
+      rpo_unknown: recovery.filter((row) => row.current_rpo_missing).length,
     },
     criticality_profile: ["Низкий", "Средний", "Высокий", "Крайне высокий"].map((band) => ({
       band,

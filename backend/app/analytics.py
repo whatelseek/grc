@@ -70,6 +70,8 @@ def build(rows: list[tuple[Survey, SurveyResult | None]]) -> dict:
         required_rpo = result.rpo_hours if result else None
 
         if required_rto is not None or required_rpo is not None:
+            rto_missing = _current_missing(required_rto, current_rto, rto_beyond)
+            rpo_missing = _current_missing(required_rpo, current_rpo, rpo_beyond)
             recovery.append(
                 {
                     "survey_id": str(survey.id),
@@ -80,10 +82,12 @@ def build(rows: list[tuple[Survey, SurveyResult | None]]) -> dict:
                     "required_rto": required_rto,
                     "current_rto": current_rto,
                     "current_rto_beyond_scale": rto_beyond,
+                    "current_rto_missing": rto_missing,
                     "stated_rto": stated_rto,
                     "required_rpo": required_rpo,
                     "current_rpo": current_rpo,
                     "current_rpo_beyond_scale": rpo_beyond,
+                    "current_rpo_missing": rpo_missing,
                     "stated_rpo": stated_rpo,
                     # A gap means the system recovers slower than the damage profile allows.
                     "rto_gap": _gap(required_rto, current_rto, rto_beyond),
@@ -109,6 +113,8 @@ def build(rows: list[tuple[Survey, SurveyResult | None]]) -> dict:
             "high_criticality": profile["Высокий"] + profile["Крайне высокий"],
             "rto_gaps": sum(1 for row in recovery if row["rto_gap"] is not None and row["rto_gap"] > 0),
             "rpo_gaps": sum(1 for row in recovery if row["rpo_gap"] is not None and row["rpo_gap"] > 0),
+            "rto_unknown": sum(1 for row in recovery if row.get("current_rto_missing")),
+            "rpo_unknown": sum(1 for row in recovery if row.get("current_rpo_missing")),
         },
         "criticality_profile": [
             {"band": name, "count": profile[name]} for name, _, _ in BANDS
@@ -135,6 +141,15 @@ def _gap(required: float | None, current: float | None, beyond_scale: bool) -> f
     if current is None:
         return None
     return round(current - required, 4)
+
+
+def _current_missing(required: float | None, current: float | None, beyond_scale: bool) -> bool:
+    """True when required is known, current is unanswered (not beyond-scale), so capability is unknown."""
+    if required is None:
+        return False
+    if beyond_scale:
+        return False
+    return current is None
 
 
 def _mean(values: list[float]) -> float | None:

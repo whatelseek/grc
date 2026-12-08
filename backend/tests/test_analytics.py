@@ -148,3 +148,63 @@ def test_recovery_controls_report_the_latest_assessment(
     # Control 11 has four IG1 safeguards; one implemented is a quarter of them.
     assert controls["11"]["implementation"] == 0.25
     assert controls["17"]["implementation"] == 0.0
+
+
+def test_missing_current_rto_is_marked_unknown_not_success(
+    client, make_user, make_client_org, make_system, auth
+):
+    """
+    When a survey has a calculated required RTO (from availability answers)
+    but Q79 (current RTO) is unanswered, the analytics must mark it as
+    missing/unknown — not treat it as meeting the objective.
+
+    Old behavior: rto_gaps == 0, recovery row omitted, no rto_unknown KPI.
+    New behavior: current_rto_missing == True, rto_unknown == 1, row included in recovery.
+    """
+    org = make_client_org("Ромашка")
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+
+    # Create a survey with all-«Крайне высокий» availability → calculated RTO exists.
+    survey = client.post(
+        "/api/surveys", json={"system_id": str(make_system(org, "ERP").id)}, headers=headers
+    ).json()
+    # Fill availability matrix (part 3) with «Крайне высокий» for all 7 rows.
+    # Do NOT provide Q79/Q80 answers — they remain unanswered.
+    answers = [
+        {"question_code": code, "level": "Крайне высокий"} for code in codes_for(3, "financial")
+    ]
+    # Omit Q79 and Q80 deliberately
+    response = client.patch(
+        f"/api/surveys/{survey['id']}/answers", json={"answers": answers}, headers=headers
+    )
+    assert response.status_code == 200
+
+    body = client.get("/api/analytics", headers=headers).json()
+
+    # The system should appear in recovery with current_rto_missing = True
+    assert len(body["recovery"]) == 1
+    row = body["recovery"][0]
+    assert row["system_name"] == "ERP"
+    assert row["required_rto"] is not None
+    assert row["current_rto"] is None
+    assert row["current_rto_missing"] is True
+    assert row["rto_gap"] is None  # Unknown, not zero
+
+    # KPIs must reflect unknown separately from gaps
+    assert body["kpis"]["rto_gaps"] == 0
+    assert body["kpis"]["rto_unknown"] == 1
+
+    # Same test for RPO (Q80)
+    answers_with_rpo = answers + [{"question_code": 80, "text": "24 часа"}]
+    response = client.patch(
+        f"/api/surveys/{survey['id']}/answers", json={"answers": answers_with_rpo}, headers=headers
+    )
+    assert response.status_code == 200
+
+    body = client.get("/api/analytics", headers=headers).json()
+    row = body["recovery"][0]
+    assert row["current_rpo"] == 24
+    assert row["current_rpo_missing"] is False
+    assert body["kpis"]["rpo_unknown"] == 0
+    assert body["kpis"]["rpo_gaps"] == 0  # current meets required

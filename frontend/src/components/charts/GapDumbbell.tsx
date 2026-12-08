@@ -15,10 +15,12 @@ export interface RecoveryRow {
   required_rto: number | null;
   current_rto: number | null;
   current_rto_beyond_scale: boolean;
+  current_rto_missing: boolean;
   rto_gap: number | null;
   required_rpo: number | null;
   current_rpo: number | null;
   current_rpo_beyond_scale: boolean;
+  current_rpo_missing: boolean;
   rpo_gap: number | null;
 }
 
@@ -36,10 +38,12 @@ export default function GapDumbbell({ rows, metric }: Props) {
   const current = (row: RecoveryRow) => (metric === "rto" ? row.current_rto : row.current_rpo);
   const beyond = (row: RecoveryRow) =>
     metric === "rto" ? row.current_rto_beyond_scale : row.current_rpo_beyond_scale;
+  const missing = (row: RecoveryRow) =>
+    metric === "rto" ? row.current_rto_missing : row.current_rpo_missing;
   const gap = (row: RecoveryRow) => (metric === "rto" ? row.rto_gap : row.rpo_gap);
 
   const plotted = rows
-    .filter((row) => required(row) !== null && (current(row) !== null || beyond(row)))
+    .filter((row) => required(row) !== null && (current(row) !== null || beyond(row) || missing(row)))
     .sort((a, b) => (gap(b) ?? 0) - (gap(a) ?? 0))
     .slice(0, 12);
 
@@ -87,18 +91,26 @@ export default function GapDumbbell({ rows, metric }: Props) {
             </tr>
           </thead>
           <tbody>
-            {plotted.map((row) => (
-              <tr key={row.survey_id}>
-                <th scope="row">{row.system_name}</th>
-                <td>{hours(required(row))}</td>
-                <td>{beyond(row) ? "вне шкалы" : hours(current(row))}</td>
-                <td>
-                  {(gap(row) ?? 0) > 0
-                    ? `${beyond(row) ? "не менее " : ""}${hours(gap(row))}`
-                    : "нет"}
-                </td>
-              </tr>
-            ))}
+            {plotted.map((row) => {
+              const isMissing = missing(row);
+              const isBeyond = beyond(row);
+              return (
+                <tr key={row.survey_id}>
+                  <th scope="row">{row.system_name}</th>
+                  <td>{hours(required(row))}</td>
+                  <td>
+                    {isMissing ? "не указано" : isBeyond ? "вне шкалы" : hours(current(row))}
+                  </td>
+                  <td>
+                    {isMissing
+                      ? "неизвестно (нет ответа на Q79/Q80)"
+                      : (gap(row) ?? 0) > 0
+                      ? `${isBeyond ? "не менее " : ""}${hours(gap(row))}`
+                      : "нет"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       }
@@ -116,8 +128,15 @@ export default function GapDumbbell({ rows, metric }: Props) {
         {plotted.map((row, index) => {
           const y = index * rowHeight + 14;
           const need = scale(required(row)!);
-          const now = scale(beyond(row) ? BEYOND_AT : current(row)!);
+          const isMissing = missing(row);
+          const isBeyond = beyond(row);
+          const now = isBeyond ? scale(BEYOND_AT) : isMissing ? null : scale(current(row)!);
           const behind = (gap(row) ?? 0) > 0;
+          const gapDisplay = isMissing
+            ? "неизвестно (нет ответа на Q79/Q80)"
+            : behind
+            ? `${isBeyond ? "не менее " : ""}${hours(gap(row))}`
+            : "Объектив выполняется";
           return (
             <g
               key={row.survey_id}
@@ -125,10 +144,8 @@ export default function GapDumbbell({ rows, metric }: Props) {
                 show(event, [
                   row.system_name,
                   `Нужно: ${hours(required(row))}`,
-                  `Сейчас: ${beyond(row) ? "вне шкалы" : hours(current(row))}`,
-                  behind
-                    ? `Отставание: ${beyond(row) ? "не менее " : ""}${hours(gap(row))}`
-                    : "Объектив выполняется",
+                  `Сейчас: ${isMissing ? "не указано" : isBeyond ? "вне шкалы" : hours(current(row))}`,
+                  gapDisplay,
                 ])
               }
               onMouseLeave={hide}
@@ -136,25 +153,34 @@ export default function GapDumbbell({ rows, metric }: Props) {
               <text x={0} y={y + 4} className="axis-label">
                 {row.system_name.length > 24 ? `${row.system_name.slice(0, 23)}…` : row.system_name}
               </text>
-              <line
-                x1={Math.min(need, now)}
-                y1={y}
-                x2={Math.max(need, now)}
-                y2={y}
-                stroke={behind ? GAP : NEUTRAL}
-                strokeWidth={2}
-                strokeLinecap="round"
-              />
+              {now !== null && (
+                <line
+                  x1={Math.min(need, now)}
+                  y1={y}
+                  x2={Math.max(need, now)}
+                  y2={y}
+                  stroke={behind ? GAP : NEUTRAL}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                />
+              )}
               <circle cx={need} cy={y} r={5} fill={REQUIRED} stroke={RING} strokeWidth={2} />
-              {beyond(row) ? (
+              {isMissing ? (
                 <>
-                  <circle cx={now} cy={y} r={5} fill={RING} stroke={CURRENT} strokeWidth={2} />
-                  <text x={now + 10} y={y + 4} className="value-label">
+                  <circle cx={need} cy={y} r={7} fill="transparent" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4,4" />
+                  <text x={need + 12} y={y + 4} className="value-label" fill="var(--text-muted)">
+                    текущие возможности не указаны
+                  </text>
+                </>
+              ) : isBeyond ? (
+                <>
+                  <circle cx={now!} cy={y} r={5} fill={RING} stroke={CURRENT} strokeWidth={2} />
+                  <text x={now! + 10} y={y + 4} className="value-label">
                     дольше шкалы
                   </text>
                 </>
               ) : (
-                <circle cx={now} cy={y} r={5} fill={CURRENT} stroke={RING} strokeWidth={2} />
+                <circle cx={now!} cy={y} r={5} fill={CURRENT} stroke={RING} strokeWidth={2} />
               )}
               {/* A generous, invisible hit area: the marks themselves are small. */}
               <rect x={0} y={y - 12} width={width} height={24} fill="transparent" />
