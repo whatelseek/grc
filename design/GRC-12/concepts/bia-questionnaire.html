@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05141e">
+<title>GRC-12 · Концепт: опросник BIA/AIA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&display=swap">
+<link rel="stylesheet" href="concept.css">
+<style>
+  /* Concept-specific layout. Tokens only — no new hue, no shadow. */
+  .survey { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  @media (max-width: 1040px) { .survey { grid-template-columns: minmax(0, 1fr); } }
+
+  /* 1 — context header */
+  .ctx { border-bottom: 1px solid var(--rule); padding-bottom: 12px; margin-bottom: 12px; }
+  .ctx h1 .sep { color: var(--grey-400); font-weight: 400; }
+  .ctx-meta { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--grey-500); align-items: center; }
+  .ctx-meta b { color: var(--ink); font-weight: 600; }
+  .flow { display: flex; align-items: center; gap: 6px; }
+  .flow-step { font-size: 12px; padding: 1px 9px; border: 1px solid var(--rule); border-radius: var(--radius); color: var(--grey-500); }
+  .flow-step.done { border-color: var(--teal); color: var(--teal); }
+  .flow-step.now { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); font-weight: 600; }
+  .flow-arrow { color: var(--grey-400); font-size: 12px; }
+
+  /* 2 — part stepper */
+  .steps { position: sticky; top: 56px; z-index: 20; display: flex; gap: 0; background: var(--page);
+           border: 1px solid var(--hairline); border-radius: var(--radius); overflow: hidden; margin-bottom: 14px; }
+  .step { flex: 1 1 0; min-width: 0; padding: 8px 10px; border-right: 1px solid var(--hairline);
+          background: transparent; color: var(--ink); text-align: left; font-weight: 400;
+          border-top: none; border-bottom: none; border-left: none; border-radius: 0; cursor: pointer; }
+  .step:last-child { border-right: none; }
+  .step:hover { background: var(--grey-100); }
+  .step[aria-current="step"] { background: var(--sand); }
+  [data-theme="dark"] .step[aria-current="step"] { background: var(--grey-100); }
+  .step-no { font-size: 12px; letter-spacing: 0.05em; color: var(--grey-500); display: flex; align-items: center; gap: 5px; }
+  .step-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step-count { font-size: 12px; color: var(--grey-500); font-variant-numeric: tabular-nums; }
+  .step-role { font-size: 11px; color: var(--periwinkle); letter-spacing: 0.02em; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--terracotta); display: inline-block; flex: none; }
+  .tick { color: var(--teal); }
+
+  /* 3/4 — damage matrix */
+  .matrix-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
+  .pick-grid { table-layout: fixed; }
+  .pick-grid thead th { position: sticky; top: 118px; background: var(--panel); z-index: 10; border-bottom: 1px solid var(--rule); }
+  .pick-grid thead th:not(.period-col) { text-align: center; font-size: 12px; }
+  .pick-grid .period-col { width: 27%; }
+  .pick-grid .echo-col { width: 16%; }
+  .pick-grid td.pick { text-align: center; padding: 0; }
+  .pick-grid td.pick label { display: flex; align-items: center; justify-content: center; min-height: 36px; cursor: pointer; }
+  .pick-grid td.pick input { width: 16px; height: 16px; accent-color: var(--navy); }
+  .pick-grid tbody tr:hover { background: var(--grey-100); }
+  .code { font-size: 12px; color: var(--grey-500); font-variant-numeric: tabular-nums; }
+  .weight { font-size: 12px; color: var(--grey-500); font-variant-numeric: tabular-nums; }
+  .row-warn { background: var(--warn-row); }
+  .cell-tip { position: relative; }
+  .tip { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 4px); width: 220px;
+         background: var(--tip-bg); color: var(--tip-fg); font-size: 12px; line-height: 1.35; text-align: left;
+         padding: 7px 9px; border-radius: var(--radius); z-index: 25; }
+
+  /* questions */
+  .q-label { display: block; font-weight: 400; margin-bottom: 4px; }
+  .q-req { color: var(--terracotta); }
+  .help { font-size: 13px; color: var(--grey-500); margin: 2px 0 6px; }
+  .field-row { display: flex; gap: 10px; align-items: flex-start; }
+  .todo { font-size: 13px; color: var(--terracotta); margin-top: 4px; }
+
+  /* 5/6 — rail */
+  .side { position: sticky; top: 118px; }
+  .side .hero { background: var(--hero); border-color: var(--hero); color: var(--hero-fg); }
+  .side .hero .muted, .side .hero a { color: var(--hero-muted); }
+  .bar { height: 6px; background: var(--bar-track); border-radius: 20px; overflow: hidden; margin: 8px 0 6px; }
+  .bar-fill { height: 100%; background: var(--periwinkle); }
+  .metrics { margin: 0; display: grid; gap: 8px; }
+  .metrics > div { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px;
+                   padding-bottom: 6px; border-bottom: 1px solid var(--hairline); }
+  .metrics dt { font-size: 14px; }
+  .metrics dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .trace { grid-column: 1 / -1; font-size: 12px; color: var(--grey-500); }
+  .trace a { color: var(--navy); }
+
+  .gap-chart { display: grid; gap: 7px; font-size: 13px; }
+  .gap-row { display: grid; grid-template-columns: 54px 1fr auto; gap: 8px; align-items: center; }
+  .gap-track { height: 12px; background: var(--grey-200); border-radius: 3px; position: relative; overflow: hidden; }
+  .gap-seg { position: absolute; top: 0; bottom: 0; left: 0; }
+  .gap-req { background: var(--series-required); }
+  .gap-cur { background: var(--series-current); }
+  .gap-short { background: var(--series-gap); }
+  .gap-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  .issues { margin: 0; padding: 0; list-style: none; font-size: 13px; max-height: 260px; overflow: auto; }
+  .issues li { padding: 4px 0; border-bottom: 1px solid var(--hairline); }
+  .issues .grp { font-weight: 600; color: var(--grey-700); padding-top: 8px; border-bottom: none; }
+  .warn { color: var(--terracotta); }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .save { font-size: 13px; color: var(--teal); }
+
+  /* anchors clear the 56px chrome + 62px stepper */
+  [id^="q"] { scroll-margin-top: 126px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="wordmark">VEXA</span>
+  <nav>
+    <a href="#" class="active">Клиенты</a><a href="#">Аналитика</a><a href="#">Сводка</a>
+  </nav>
+  <div class="who"><span>А. Соколова · консультант</span><button class="ghost" type="button" id="theme">Тёмная тема</button></div>
+</header>
+
+<div class="concept-bar">
+  <strong>GRC-12 · концепт 1 из 2</strong>
+  <span>Опросник BIA/AIA — <code>/surveys/:id?part=3</code></span>
+  <span class="spacer muted">Статический макет. Данные вымышлены. Разметка не предлагается к переносу как есть — предлагаются структура, порядок информации и место состояния.</span>
+</div>
+
+<div class="page">
+
+  <div class="note">
+    <h4>Что меняется и почему</h4>
+    <p>Сегодня все 80 ответов (24 вопроса + 8 матриц × 7 периодов) рендерятся одним
+      свитком, часть не попадает в URL, а ссылки из расчёта на вопрос уводят вопрос под
+      закреплённую шапку. Концепт разбивает опросник на шесть шагов, кладёт шаг в URL и
+      восстанавливает трассу «цифра → ответ». Палитра, типографика и радиусы — без изменений.</p>
+    <p class="fixes">Маркеры <span class="marker">1</span>–<span class="marker">8</span> соответствуют §4 в <a href="../proposal.md">proposal.md</a>.</p>
+  </div>
+
+  <!-- 1 — context header -->
+  <div class="breadcrumbs"><a href="#">Клиенты</a> / <a href="#">ПАО «Северный банк»</a> / АБС «Ядро»</div>
+
+  <div class="ctx">
+    <div class="marker-row">
+      <span class="marker">1</span>
+      <div style="flex:1 1 0; min-width:0">
+        <h1>ПАО «Северный банк» <span class="sep">›</span> АБС «Ядро»</h1>
+        <div class="ctx-meta">
+          <span class="flow" role="group" aria-label="Статус опросника">
+            <span class="flow-step done" title="завершён"><span class="tick">✓</span> Черновик</span>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <span class="flow-step now" aria-current="step">Отправлен</span>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <span class="flow-step">Проверен</span>
+          </span>
+          <span>Шаблон <b>BIA v1</b></span>
+          <span>Заполняет <b>И. Петров</b> · ИТ-владелец</span>
+          <span>Изменён <b>08.12.2026, 14:20</b></span>
+        </div>
+      </div>
+      <div class="actions">
+        <span class="save" role="status" aria-live="polite">Сохранено</span>
+        <button type="button" class="ghost">Вернуть в работу</button>
+        <button type="button">Принять</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">1</span> Контекст клиента и статус процесса — в заголовке, не в хлебных крошках</h4>
+    <p>Заголовок несёт <b>клиента и систему</b>; имя клиента перестаёт быть элементом крошек.
+      Статус — цепочка из трёх шагов, а не слово в подписи: видно и где опросник сейчас, и
+      что уже пройдено. Рядом — кто заполняет (<code>assignee_id</code> есть в типе и сегодня
+      не выводится нигде).</p>
+    <p class="fixes">Закрывает B10. Индикатор сохранения получает <code>role="status" aria-live="polite"</code> — закрывает B5.</p>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">7</span> Необратимые переходы получают подтверждение</h4>
+    <p>«Отправить» подтверждается списком незаполненных обязательных вопросов и замечаний.
+      «Принять» подтверждается с названной последствием: <i>опросник станет неизменяемым</i>.
+      «Вернуть в работу» становится доступна и из статуса «Проверен» для администратора и
+      консультанта — приёмка должна быть дверью, а не стеной. Запись при этом не теряется:
+      возврат — явное журналируемое действие.</p>
+    <p class="fixes">Закрывает B6. Доступность возврата из «Проверен» — вопрос 2 к ревью, я её не закладываю самовольно.</p>
+  </div>
+
+  <!-- 2 — part stepper -->
+  <nav class="steps" aria-label="Части опросника">
+    <button class="step" type="button">
+      <span class="step-no">Часть 1 <span class="tick" aria-label="заполнена">✓</span></span>
+      <span class="step-name">О системе</span>
+      <span class="step-count">15 / 15</span>
+    </button>
+    <button class="step" type="button">
+      <span class="step-no">Часть 2 <span class="tick" aria-label="заполнена">✓</span></span>
+      <span class="step-name">Сбой на 3 суток</span>
+      <span class="step-count">4 / 4</span>
+    </button>
+    <button class="step" type="button" aria-current="step">
+      <span class="step-no">Часть 3 <span class="dot" aria-label="есть замечания"></span></span>
+      <span class="step-name">Недоступность</span>
+      <span class="step-count">21 / 28</span>
+    </button>
+    <button class="step" type="button">
+      <span class="step-no">Часть 4</span>
+      <span class="step-name">Потеря данных</span>
+      <span class="step-count">0 / 28</span>
+    </button>
+    <button class="step" type="button">
+      <span class="step-no">Часть 5</span>
+      <span class="step-name">Проверка оценки</span>
+      <span class="step-count">1 / 3</span>
+    </button>
+    <button class="step" type="button">
+      <span class="step-no">Часть 6</span>
+      <span class="step-name">Текущие возможности</span>
+      <span class="step-count">0 / 2</span>
+      <span class="step-role">ИТ-владелец</span>
+    </button>
+  </nav>
+
+  <div class="note">
+    <h4><span class="marker">2</span> Шаг — это URL</h4>
+    <p>Выбор части пишет <code>?part=N</code>: ссылку можно отправить, перезагрузка не теряет
+      место, «назад» работает. Одновременно рендерится одна часть — максимум 28 полей вместо 80.
+      Счётчик <code>заполнено / обязательных</code> и терракотовая точка замечаний видны по
+      всем шести частям сразу, так что respondent видит, сколько осталось, не прокручивая.
+      Часть 6 подписана ролью, которая ею владеет.</p>
+    <p class="fixes">Закрывает B2 и роль-атрибуцию из B10. Границы ролей не меняются: подпись информирует, права по-прежнему в <code>deps.py</code> и <code>canEdit</code>.</p>
+  </div>
+
+  <div class="survey">
+    <div>
+      <h2 style="margin-bottom:12px">Часть 3. Оценка ущерба в случае НЕДОСТУПНОСТИ системы</h2>
+
+      <!-- 3/4 — damage matrix -->
+      <section class="card">
+        <div class="matrix-head">
+          <div>
+            <h3 style="margin-bottom:2px">Операционный ущерб</h3>
+            <p class="muted small" style="margin:0">Оцените уровень ущерба, если система будет недоступна в течение указанного срока.</p>
+          </div>
+          <button class="link" type="button" style="white-space:nowrap">Все описания уровней</button>
+        </div>
+
+        <table class="table pick-grid">
+          <caption class="sr-only">Операционный ущерб по срокам недоступности</caption>
+          <thead>
+            <tr>
+              <th class="period-col" scope="col">Срок недоступности</th>
+              <th scope="col">Крайне высокий</th>
+              <th scope="col">Высокий</th>
+              <th scope="col">Средний</th>
+              <th scope="col">Низкий</th>
+              <th class="echo-col" scope="col">Выбрано</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr id="q31">
+              <th scope="row" class="period-col"><span class="code">31</span> до 1 часа <span class="weight">· вес 0.30</span></th>
+              <td class="pick"><label><input type="radio" name="q31"><span class="sr-only">Крайне высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q31" checked><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q31"><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q31"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-high">Высокий</span></td>
+            </tr>
+            <tr id="q32">
+              <th scope="row" class="period-col"><span class="code">32</span> до 4 часов <span class="weight">· вес 0.25</span></th>
+              <td class="pick"><label><input type="radio" name="q32" checked><span class="sr-only">Крайне высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q32"><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q32"><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q32"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-extreme">Крайне высокий</span></td>
+            </tr>
+            <tr id="q33">
+              <th scope="row" class="period-col"><span class="code">33</span> до 8 часов <span class="weight">· вес 0.18</span></th>
+              <td class="pick"><label><input type="radio" name="q33" checked><span class="sr-only">Крайне высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q33"><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q33"><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q33"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-extreme">Крайне высокий</span></td>
+            </tr>
+            <tr id="q34">
+              <th scope="row" class="period-col"><span class="code">34</span> до 1 суток <span class="weight">· вес 0.12</span></th>
+              <td class="pick cell-tip">
+                <label><input type="radio" name="q34"><span class="sr-only">Крайне высокий</span></label>
+                <span class="tip" role="tooltip">Расчёты по клиентам останавливаются полностью; восстановление потребует ручной сверки за весь период.</span>
+              </td>
+              <td class="pick"><label><input type="radio" name="q34" checked><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q34"><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q34"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-high">Высокий</span></td>
+            </tr>
+            <tr id="q35" class="row-warn">
+              <th scope="row" class="period-col"><span class="code">35</span> до 3 суток <span class="weight">· вес 0.08</span>
+                <div class="warn small">⚠ Уровень ниже, чем для более короткого срока — проверьте</div>
+              </th>
+              <td class="pick"><label><input type="radio" name="q35"><span class="sr-only">Крайне высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q35"><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q35" checked><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q35"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-mid">Средний</span></td>
+            </tr>
+            <tr id="q36">
+              <th scope="row" class="period-col"><span class="code">36</span> до 1 недели <span class="weight">· вес 0.05</span></th>
+              <td class="pick"><label><input type="radio" name="q36"><span class="sr-only">Крайне высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q36"><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q36"><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q36"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-quiet">— не выбрано</span></td>
+            </tr>
+            <tr id="q37">
+              <th scope="row" class="period-col"><span class="code">37</span> свыше 1 недели <span class="weight">· вес 0.02</span></th>
+              <td class="pick"><label><input type="radio" name="q37"><span class="sr-only">Крайне высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q37"><span class="sr-only">Высокий</span></label></td>
+              <td class="pick"><label><input type="radio" name="q37"><span class="sr-only">Средний</span></label></td>
+              <td class="pick"><label><input type="radio" name="q37"><span class="sr-only">Низкий</span></label></td>
+              <td><span class="chip chip-quiet">— не выбрано</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <div class="note">
+        <h4><span class="marker">3</span> Сетка 7×4 остаётся. Добавляются вес, эхо выбора и закреплённая шапка</h4>
+        <p>Форму сетки менять нельзя: консультанты её узнают, а respondent получает её же на
+          бумаге. Меняется читаемость заполненной матрицы.</p>
+        <p><b>Вес периода</b> (0.30 … 0.02) выводится в заголовке строки. Сегодня
+          <code>MatrixRow.weight</code> приходит с бэкенда и не используется в интерфейсе — а это
+          именно то, что превращает выбор в балл. Респондент должен видеть, какие строки двигают оценку.</p>
+        <p><b>Эхо выбора</b> в последней колонке — чип в цвете полосы (teal / amber / terracotta /
+          burgundy). Заполненная матрица читается без пересчёта колонок, а пустая строка
+          («— не выбрано») видна сразу. <b>Шапка закрепляется</b> внутри карточки, вся ячейка
+          <code>&lt;td&gt;</code> — область попадания.</p>
+        <p class="fixes">Закрывает B7. Уровни, баллы уровней и веса не меняются — выводится то, что уже вычисляется.</p>
+      </div>
+
+      <div class="note">
+        <h4><span class="marker">4</span> Описание уровня — в точке выбора</h4>
+        <p>Наведение или фокус на ячейке показывает описание <i>для этой области и этого уровня</i>
+          в существующем паттерне <code>Tooltip</code> (см. строку «до 1 суток» выше). Полная
+          таблица остаётся за той же кнопкой «Все описания уровней» для тех, кто хочет прочесть
+          всё. Критично для операционной матрицы: у неё 9 описаний по функциональным областям,
+          и сегодня они открываются одной широкой таблицей, в которой нужно искать свою строку.</p>
+        <p class="fixes">Закрывает B8.</p>
+      </div>
+
+      <section class="card">
+        <label class="q-label" for="q38">
+          <span class="code">38</span> Какие подразделения пострадают в первую очередь? <span class="q-req" title="обязательный">*</span>
+        </label>
+        <p class="help" id="q38-help">Укажите до трёх областей в порядке убывания влияния.</p>
+        <select id="q38" aria-describedby="q38-help q38-err" aria-invalid="true">
+          <option value="">— выберите —</option>
+          <option selected>Операционный департамент</option>
+        </select>
+        <div class="todo" id="q38-err">Заполните основную область.</div>
+      </section>
+
+      <div class="note">
+        <h4><span class="marker">8</span> Механика поля</h4>
+        <p>Настоящий <code>&lt;label for&gt;</code> на каждый из 24 вопросов — сегодня текст
+          вопроса это <code>&lt;div&gt;</code>, то есть доступное имя поля пусто. Сообщение
+          валидации связывается с полем через <code>aria-describedby</code> и
+          <code>aria-invalid</code>. Серьёзность замечания приходит полем
+          (<code>severity</code> уже есть в типе <code>Issue</code>), а не определяется по
+          ведущему <code>⚠</code> в тексте сообщения.</p>
+        <p class="fixes">Закрывает B4 и B11.</p>
+      </div>
+    </div>
+
+    <!-- 5/6 — rail -->
+    <aside class="side">
+      <div class="card hero">
+        <h3>Прогресс</h3>
+        <div class="bar"><div class="bar-fill" style="width:63%"></div></div>
+        <p class="muted small" style="margin:0">41 из 65 обязательных ответов · замечаний: 4</p>
+      </div>
+
+      <div class="card">
+        <h3>Расчёт</h3>
+        <dl class="metrics">
+          <div>
+            <dt>Общая критичность</dt>
+            <dd><span class="chip chip-high">75 %</span></dd>
+            <span class="trace">из <a href="#q31">56 оценок ущерба</a> · веса 0.30 … 0.02</span>
+          </div>
+          <div>
+            <dt>MTPD</dt><dd>8 ч</dd>
+            <span class="trace">из <a href="#q31">части 3</a></span>
+          </div>
+          <div>
+            <dt>RTO расчётный</dt><dd>4 ч</dd>
+            <span class="trace">сверка с <a href="#q38">вопросом 79</a></span>
+          </div>
+          <div style="border-bottom:none">
+            <dt>RPO расчётный</dt><dd>1 ч</dd>
+            <span class="trace">сверка с <a href="#q38">вопросом 80</a></span>
+          </div>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>Разрыв восстановления</h3>
+        <p class="muted small" style="margin:0 0 10px">Главный вывод BIA: насколько текущая
+          возможность отстаёт от требуемой.</p>
+        <div class="gap-chart">
+          <div class="gap-row">
+            <span class="muted">RTO</span>
+            <span class="gap-track"><span class="gap-seg gap-short" style="left:17%; width:83%"></span><span class="gap-seg gap-req" style="width:17%"></span></span>
+            <span class="gap-val">4 ч</span>
+          </div>
+          <div class="gap-row">
+            <span class="muted"></span>
+            <span class="gap-track"><span class="gap-seg gap-cur" style="width:100%"></span></span>
+            <span class="gap-val">24 ч</span>
+          </div>
+          <div class="gap-row">
+            <span class="muted">RPO</span>
+            <span class="gap-track"><span class="gap-seg gap-short" style="left:25%; width:75%"></span><span class="gap-seg gap-req" style="width:25%"></span></span>
+            <span class="gap-val">1 ч</span>
+          </div>
+          <div class="gap-row">
+            <span class="muted"></span>
+            <span class="gap-track"><span class="gap-seg gap-cur" style="width:100%"></span></span>
+            <span class="gap-val">4 ч</span>
+          </div>
+        </div>
+        <ul class="legend" style="list-style:none; padding:0; margin:10px 0 0">
+          <li><span class="swatch" style="background:var(--series-required)"></span>Требуется (расчёт)</li>
+          <li><span class="swatch" style="background:var(--series-current)"></span>Сейчас (вопросы 79–80)</li>
+          <li><span class="swatch" style="background:var(--series-gap)"></span>Разрыв</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Замечания · 4</h3>
+        <ul class="issues">
+          <li class="grp">Часть 3</li>
+          <li><a href="#q35">№35</a> <span class="warn">⚠ уровень ниже, чем для более короткого срока</span></li>
+          <li><a href="#q36">№36</a> <span class="todo">не выбран уровень</span></li>
+          <li><a href="#q37">№37</a> <span class="todo">не выбран уровень</span></li>
+          <li class="grp">Часть 6 · ИТ-владелец</li>
+          <li><a href="#q38">№79</a> <span class="todo">не указано текущее RTO</span></li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">5</span> Трасса «цифра → ответ» восстановлена</h4>
+    <p>Под каждой цифрой — строка происхождения: критичность ведёт к 56 оценкам ущерба и
+      называет веса; MTPD, RTO и RPO ведут к своим частям и к вопросам 79–80.</p>
+    <p>Ссылка замечания ведёт на <code>?part=N#q{code}</code>, то есть работает и из другой
+      части — сегодня анкор внутри нерендерящейся части просто ни к чему не ведёт. На
+      <code>[id^="q"]</code> ставится <code>scroll-margin-top: 126px</code> (56 px шапка +
+      62 px степпер), поэтому вопрос больше не оказывается под закреплённой шапкой. Переход
+      по ссылке ещё и переводит фокус на поле, а не только прокручивает. Список замечаний
+      группируется по частям и прокручивается целиком — обрыв на 40-м с «…и ещё N» убирается.</p>
+    <p class="fixes">Закрывает B1 и B3 — это та самая связь «оценка → исходный ответ», которую задача просит сохранять ясной.</p>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">6</span> Разрыв восстановления получает форму</h4>
+    <p>Расчётные RTO/RPO против заявленных в вопросах 79–80 — главный вывод BIA, и сегодня это
+      четыре несвязанные строки в <code>&lt;dl&gt;</code>. Панель показывает «Требуется» (navy)
+      против «Сейчас» (periwinkle) с нехваткой в terracotta. Это ровно те серии
+      <code>--series-required / current / gap</code>, которые уже определены в токенах, и ровно
+      тот приём, который <code>GapDumbbell</code> уже реализует для CIS: переиспользование, а не
+      новый график. Здесь же сходятся две половины продукта — RTO из BIA и Controls 11 и 17 из аудита.</p>
+    <p class="fixes">Закрывает B9. Ничего не вычисляет: <code>rto_hours</code>, <code>rpo_hours</code> и ответы 79–80 уже приходят в <code>Result</code>.</p>
+  </div>
+
+  <div class="note">
+    <h4>Что не меняется</h4>
+    <p>Правила расчёта (веса, баллы уровней, MTPD/RTO/RPO), границы ролей
+      (<code>canEdit</code>, <code>readOnly</code> для «Проверен», доступ respondent только к
+      своим опросникам) и целостность истории. Ни одного нового токена, шрифта или тени.</p>
+  </div>
+
+</div>
+
+<script>
+  // Concept-only: theme toggle so both themes can be reviewed in one file.
+  const btn = document.getElementById("theme");
+  btn.addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    btn.textContent = dark ? "Тёмная тема" : "Светлая тема";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#05141e" : "#071018";
+  });
+</script>
+<style>
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+             clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+</style>
+</body>
+</html>

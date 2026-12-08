@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05141e">
+<title>GRC-12 · Концепт: рабочий лист аудита CIS Controls</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&display=swap">
+<link rel="stylesheet" href="concept.css">
+<style>
+  .work { display: grid; grid-template-columns: 184px minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+  @media (max-width: 1240px) { .work { grid-template-columns: minmax(0, 1fr) 300px; } .jump { display: none; } }
+  @media (max-width: 900px)  { .work { grid-template-columns: minmax(0, 1fr); } }
+
+  /* 1 — header */
+  .ctx { border-bottom: 1px solid var(--rule); padding-bottom: 12px; margin-bottom: 12px; }
+  .ctx h1 .sep { color: var(--grey-400); font-weight: 400; }
+  .ctx-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--grey-500); align-items: center; }
+  .ctx-meta b { color: var(--ink); font-weight: 600; }
+  .pin {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--rule); border-radius: var(--radius);
+    padding: 1px 9px; font-size: 13px; text-decoration: none; color: var(--navy);
+  }
+  .pin:hover { background: var(--grey-100); }
+  .pin .lock { color: var(--teal); font-size: 12px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .save { font-size: 13px; color: var(--teal); }
+
+  /* 2 — scope block, deliberately not a filter */
+  .scope {
+    background: var(--sand);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 300px) 1fr;
+    gap: 14px;
+    align-items: center;
+  }
+  [data-theme="dark"] .scope { background: var(--grey-100); color: var(--ink); }
+  .scope h3 { margin: 0 0 4px; font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; }
+  .scope .readout { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .scope .readout b { font-weight: 600; }
+  .scope .warnline { font-size: 12px; color: var(--terracotta); margin-top: 3px; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+  .filters label { font-size: 12px; color: var(--grey-500); display: grid; gap: 3px; }
+  .filters select, .filters input { width: auto; min-width: 150px; }
+  .filters .right { margin-left: auto; display: flex; gap: 8px; align-items: flex-end; }
+
+  /* 3 — jump rail */
+  .jump { position: sticky; top: 72px; font-size: 13px; }
+  .jump ol { list-style: none; margin: 0; padding: 0; }
+  .jump li { border-bottom: 1px solid var(--hairline); }
+  .jump a { display: flex; justify-content: space-between; gap: 6px; align-items: baseline;
+            padding: 5px 2px; text-decoration: none; color: var(--ink); }
+  .jump a:hover { background: var(--grey-100); }
+  .jump a[aria-current="true"] { font-weight: 600; }
+  .jump .n { color: var(--grey-500); font-variant-numeric: tabular-nums; flex: none; }
+  .jump .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; }
+
+  /* 3 — flat list with sticky group headers */
+  .group { content-visibility: auto; contain-intrinsic-size: auto 420px; margin-bottom: 18px; }
+  .group-head {
+    position: sticky; top: 56px; z-index: 15;
+    display: flex; align-items: baseline; gap: 10px;
+    padding: 7px 10px;
+    background: var(--hero); color: var(--hero-fg);
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .group-head .gn { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .group-head .gt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .group-head .gc { color: var(--hero-muted); font-size: 13px; }
+
+  .rows { border: 1px solid var(--hairline); border-top: none; border-radius: 0 0 var(--radius) var(--radius); }
+  .row { border-bottom: 1px solid var(--hairline); padding: 9px 10px; }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: var(--grey-100); }
+  .row-main { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+  @media (max-width: 760px) { .row-main { grid-template-columns: 46px minmax(0, 1fr); } }
+  .sg-id { font-variant-numeric: tabular-nums; color: var(--grey-500); font-size: 13px; padding-top: 2px; }
+  .sg-title { background: none; border: none; padding: 0; text-align: left; color: var(--navy); font-weight: 400; cursor: pointer; }
+  .sg-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--grey-500); margin-top: 3px; align-items: center; }
+  .ig-tag { border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .sg-work { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; justify-content: flex-end; }
+  .sg-work label { font-size: 11px; color: var(--grey-500); display: grid; gap: 2px; }
+  .sg-work input, .sg-work select { width: auto; min-width: 104px; padding: 4px 7px; font-size: 13px; }
+  .sg-work.dim { opacity: 0.6; }
+
+  /* 5 — verdict as segmented control */
+  .verdict { display: flex; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; margin: 0; padding: 0; }
+  .verdict legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .verdict label {
+    display: flex; align-items: center; gap: 5px;
+    padding: 4px 9px; font-size: 13px; cursor: pointer;
+    border-right: 1px solid var(--rule); white-space: nowrap;
+  }
+  .verdict label:last-child { border-right: none; }
+  .verdict label:hover { background: var(--grey-100); }
+  .verdict input { width: auto; margin: 0; accent-color: var(--navy); }
+  .verdict input:checked + span { font-weight: 600; }
+  .verdict label:has(input:checked) { background: var(--grey-100); }
+  .verdict label.v-no:has(input:checked)  { background: var(--band-high);    border-color: var(--band-high);    color: #fff; }
+  .verdict label.v-pt:has(input:checked)  { background: var(--band-mid);     border-color: var(--band-mid);     color: var(--dark); }
+  .verdict label.v-ok:has(input:checked)  { background: var(--band-low);     border-color: var(--band-low);     color: #fff; }
+  .verdict label.v-na:has(input:checked)  { background: var(--grey-300);     border-color: var(--grey-300);     color: var(--ink); }
+
+  .detail { border-top: 1px solid var(--hairline); margin-top: 9px; padding-top: 9px; font-size: 13px; }
+  .evidence-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rule);
+                   border-radius: var(--radius); padding: 1px 7px; font-size: 12px; margin-right: 6px; }
+  .na-reason { border-left: 3px solid var(--grey-400); padding-left: 9px; margin-top: 8px; }
+
+  /* 8 — verdict rail */
+  .side { position: sticky; top: 72px; }
+  .tile { border: 1px solid var(--hairline); border-radius: var(--radius); padding: 11px 12px; margin-bottom: 10px; background: var(--panel); }
+  .tile-target { border-color: var(--navy); border-width: 2px; }
+  .tile-value { font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+  .tile-label { font-size: 13px; }
+  .tile-note { font-size: 12px; color: var(--grey-500); margin-top: 3px; }
+  .tile-note a { color: var(--navy); }
+  .bands { display: grid; gap: 6px; font-size: 12px; }
+  .band-row { display: grid; grid-template-columns: 74px 1fr 34px; gap: 7px; align-items: center; }
+  .band-track { height: 10px; background: var(--grey-200); border-radius: 3px; overflow: hidden; }
+  .band-fill { height: 100%; background: var(--series-required); }
+  .band-val { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .warn { color: var(--terracotta); }
+  [id^="sg"] { scroll-margin-top: 108px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="wordmark">VEXA</span>
+  <nav><a href="#" class="active">Клиенты</a><a href="#">Аналитика</a><a href="#">Сводка</a><a href="#">Требования</a></nav>
+  <div class="who"><span>А. Соколова · консультант</span><button class="ghost" type="button" id="theme">Тёмная тема</button></div>
+</header>
+
+<div class="concept-bar">
+  <strong>GRC-12 · концепт 2 из 2</strong>
+  <span>Аудит CIS Controls — <code>/assessments/:id?ig=1&amp;status=open&amp;open=3.10</code></span>
+  <span class="spacer muted">Статический макет. Данные вымышлены. Предлагаются структура, место состояния и порядок информации.</span>
+</div>
+
+<div class="page">
+
+  <div class="note">
+    <h4>Что меняется и почему</h4>
+    <p>153 меры защиты в 18 раскрывающихся секциях, открыта только первая, состояние
+      раскрытия живёт в компоненте и не попадает в URL: перезагрузка теряет место в
+      аудите. Переключатель целевой группы — запись в оценку, меняющая знаменатель для
+      всех, — стоит в одном ряду и в одном стиле с двумя фильтрами отображения.
+      Концепт разворачивает лист в один плоский прокручиваемый список, отделяет область
+      оценки от фильтров и выносит трассу (версия каталога, журнал, исключения) на
+      поверхность. Палитра и типографика — без изменений.</p>
+    <p class="fixes">Маркеры <span class="marker">1</span>–<span class="marker">9</span> соответствуют §5 в <a href="../proposal.md">proposal.md</a>.</p>
+  </div>
+
+  <!-- 1 — header -->
+  <div class="breadcrumbs"><a href="#">Клиенты</a> / <a href="#">ПАО «Северный банк»</a> / аудит</div>
+
+  <div class="ctx">
+    <div class="marker-row">
+      <span class="marker">1</span>
+      <div style="flex:1 1 0; min-width:0">
+        <h1>ПАО «Северный банк» <span class="sep">›</span> Аудит 2026 Q4</h1>
+        <div class="ctx-meta">
+          <a class="pin" href="#" title="Версия каталога, к которой закреплён аудит">
+            <span class="lock" aria-hidden="true">🔒</span>
+            <span translate="no">CIS Controls v8.1.2</span> · закреплено
+          </a>
+          <span>Статус <b>В работе</b></span>
+          <span>Аудитор <b>А. Соколова</b></span>
+          <span>Изменён <b>08.12.2026, 16:05</b></span>
+          <a href="#">Журнал изменений · 47</a>
+        </div>
+      </div>
+      <div class="actions">
+        <span class="save" role="status" aria-live="polite">Сохранено</span>
+        <a class="pin" href="#">План устранения</a>
+        <a class="pin" href="#">Сравнить</a>
+        <button type="button">Завершить оценку</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">1</span> Трасса — в шапке</h4>
+    <p><b>Версия каталога становится ссылкой</b> с подписью «закреплено»: слово несёт гарантию
+      неизменности, а ссылка ведёт к той версии требований, против которой проводился аудит.
+      Сегодня это обычный текст «каталог v8.1.2», и консультант, защищающий вердикт перед
+      клиентом, не может дойти до текста требования в том виде, в котором он действовал.
+      Чтение по закреплённому <code>framework_id</code> уже реализовано — меняется только то,
+      что закрепление видно.</p>
+    <p><b>«Журнал изменений»</b> открывает журнал всей оценки — append-only история, которая
+      уже запрашивается и группируется при загрузке страницы и сегодня показывается только
+      внутри строки, на третьем уровне раскрытия.</p>
+    <p class="fixes">Закрывает C6 и C7. История остаётся append-only и только для чтения — она лишь показывается раньше.</p>
+  </div>
+
+  <!-- 2 — scope separated from filters -->
+  <div class="marker-row" style="margin-bottom:10px">
+    <span class="marker">2</span>
+    <div class="scope" style="flex:1 1 0; margin:0">
+      <div>
+        <h3>Область оценки</h3>
+        <label class="sr-only" for="target">Целевая группа внедрения</label>
+        <select id="target">
+          <option selected>IG1 — базовая кибергигиена</option>
+          <option>IG2 — предприятие со выделенной ИБ-функцией</option>
+          <option>IG3 — предприятие с выделенной командой по рискам</option>
+        </select>
+      </div>
+      <div>
+        <div class="readout"><b>IG1 · 56 мер в объёме</b>, из них 3 помечены «не применимо» и исключены из обеих частей отношения.</div>
+        <div class="warnline">Изменение целевой группы меняет знаменатель оценки для всех пользователей. Запрашивается подтверждение.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="filters">
+    <label>Статус
+      <select><option>требуют работы</option><option>все</option><option>не внедрено</option><option>частично</option><option>внедрено</option><option>не применимо</option></select>
+    </label>
+    <label>Функция
+      <select><option>все</option><option>Govern · управление</option><option>Identify · учёт</option><option>Protect · защита</option><option>Detect · обнаружение</option><option>Respond · реагирование</option><option>Recover · восстановление</option></select>
+    </label>
+    <label>Поиск по мерам
+      <input type="search" placeholder="например, 3.10 или журналирование…" spellcheck="false" autocomplete="off">
+    </label>
+    <div class="right">
+      <button type="button" class="ghost">План в CSV</button>
+      <button type="button" class="ghost">Скачать отчёт</button>
+    </div>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">2</span> Область оценки — не фильтр, и выглядит иначе</h4>
+    <p>Целевая группа уходит из ряда фильтров в собственный блок на поверхности sand — это
+      единственное место, где sand оправдан. Рядом — живой пересчёт объёма и прямое
+      предупреждение о том, что делает переключатель. Сегодня он стоит вплотную к «Статусу»
+      и «Функции», выглядит так же, и при этом пишет в оценку: <code>PATCH
+      /assessments/:id</code> пересчитывает знаменатель и процент внедрения для всех.
+      Это самый опасный элемент экрана, и он не должен быть похож на фильтр.</p>
+    <p>Фильтры ниже — визуально подчинённые и <b>все в URL</b>:
+      <code>?ig=&amp;status=&amp;fn=&amp;q=&amp;open=</code>. Фильтр, поиск и открытая строка
+      становятся адресом: ссылку на меру можно отправить коллеге, перезагрузка не теряет место.</p>
+    <p class="fixes">Закрывает C3 и половину C1. Правило объёма IG и исключение «не применимо» из обеих частей отношения не меняются.</p>
+  </div>
+
+  <div class="work">
+    <!-- 3 — jump rail -->
+    <nav class="jump" aria-label="Контроли">
+      <h3 style="font-size:12px; letter-spacing:0.05em; text-transform:uppercase; color:var(--grey-500)">18 контролей</h3>
+      <ol>
+        <li><a href="#c1"><span class="n">1</span><span class="t">Учёт активов</span><span class="chip chip-low">92 %</span></a></li>
+        <li><a href="#c2"><span class="n">2</span><span class="t">Учёт ПО</span><span class="chip chip-mid">67 %</span></a></li>
+        <li><a href="#c3" aria-current="true"><span class="n">3</span><span class="t">Защита данных</span><span class="chip chip-high">41 %</span></a></li>
+        <li><a href="#c4"><span class="n">4</span><span class="t">Безопасная настройка</span><span class="chip chip-mid">60 %</span></a></li>
+        <li><a href="#c5"><span class="n">5</span><span class="t">Управление учётными записями</span><span class="chip chip-low">90 %</span></a></li>
+        <li><a href="#c6"><span class="n">6</span><span class="t">Управление доступом</span><span class="chip chip-mid">72 %</span></a></li>
+        <li><a href="#c7"><span class="n">7</span><span class="t">Управление уязвимостями</span><span class="chip chip-extreme">18 %</span></a></li>
+        <li><a href="#c8"><span class="n">8</span><span class="t">Журналирование</span><span class="chip chip-high">33 %</span></a></li>
+        <li><a href="#c11"><span class="n">11</span><span class="t">Восстановление данных</span><span class="chip chip-high">45 %</span></a></li>
+        <li><a href="#c17"><span class="n">17</span><span class="t">Реагирование на инциденты</span><span class="chip chip-extreme">25 %</span></a></li>
+      </ol>
+      <p class="muted small" style="margin:8px 2px 0">…и ещё 8</p>
+    </nav>
+
+    <!-- 3/4/5/6/7 — flat worksheet -->
+    <div>
+      <section class="group" id="c3">
+        <header class="group-head">
+          <span class="gn">3</span>
+          <span class="gt">Защита данных</span>
+          <span class="gc">6 мер в объёме IG1</span>
+          <span class="chip chip-high">41 %</span>
+        </header>
+
+        <div class="rows">
+          <div class="row" id="sg3.1">
+            <div class="row-main">
+              <span class="sg-id">3.1</span>
+              <div>
+                <button class="sg-title" type="button" aria-expanded="false">Разработать и поддерживать процесс управления данными</button>
+                <div class="sg-meta">
+                  <span class="ig-tag">IG1</span><span>Govern · управление</span><span>Данные</span>
+                  <span>2 файла</span><span>история · 3</span>
+                </div>
+              </div>
+              <div class="sg-work">
+                <fieldset class="verdict">
+                  <legend>Вердикт для меры 3.1</legend>
+                  <label class="v-no"><input type="radio" name="v31"><span>Не внедрено</span></label>
+                  <label class="v-pt"><input type="radio" name="v31"><span>Частично</span></label>
+                  <label class="v-ok"><input type="radio" name="v31" checked><span>Внедрено</span></label>
+                  <label class="v-na"><input type="radio" name="v31"><span>Не применимо</span></label>
+                </fieldset>
+                <div class="sg-work dim" style="gap:8px">
+                  <label>Ответственный<input value="К. Жданов" readonly></label>
+                  <label>Срок<input type="date" value="2026-09-30" readonly></label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row" id="sg3.10">
+            <div class="row-main">
+              <span class="sg-id">3.10</span>
+              <div>
+                <button class="sg-title" type="button" aria-expanded="true">Шифровать передаваемые конфиденциальные данные</button>
+                <div class="sg-meta">
+                  <span class="ig-tag">IG1</span><span>Protect · защита</span><span>Данные</span>
+                  <span>1 файл</span><span>история · 5</span>
+                </div>
+              </div>
+              <div class="sg-work">
+                <fieldset class="verdict">
+                  <legend>Вердикт для меры 3.10</legend>
+                  <label class="v-no"><input type="radio" name="v310"><span>Не внедрено</span></label>
+                  <label class="v-pt"><input type="radio" name="v310" checked><span>Частично</span></label>
+                  <label class="v-ok"><input type="radio" name="v310"><span>Внедрено</span></label>
+                  <label class="v-na"><input type="radio" name="v310"><span>Не применимо</span></label>
+                </fieldset>
+                <div class="sg-work" style="gap:8px">
+                  <label>Ответственный<input value="М. Орлова"></label>
+                  <label>Срок<input type="date" value="2027-03-31"></label>
+                  <label>Приоритет<select><option>Высокий</option><option selected>Средний</option><option>Низкий</option></select></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail">
+              <p class="muted" style="margin:0 0 7px">Шифруйте передаваемые конфиденциальные данные. Пример реализации: TLS и Open Secure Shell (OpenSSH).</p>
+              <label style="font-size:12px; color:var(--grey-500); display:grid; gap:2px; margin-bottom:8px">Комментарий
+                <textarea rows="2">Внешние каналы закрыты TLS 1.3. Внутренние вызовы между АБС и шиной — в работе, срок Q1 2027.</textarea>
+              </label>
+              <div>
+                <span class="evidence-chip"><a href="#">tls-config-2026.pdf</a> <span class="muted">412 КБ</span>
+                  <button class="link" type="button" aria-label="Удалить файл tls-config-2026.pdf">×</button></span>
+                <button class="ghost" type="button" style="padding:3px 10px; font-size:13px">Приложить файл</button>
+                <span class="muted small">PDF, DOCX, PNG, до 20&nbsp;МБ</span>
+              </div>
+              <details style="margin-top:8px">
+                <summary>История изменений · 5</summary>
+                <ul class="small" style="margin:6px 0 0; padding-left:18px">
+                  <li><span class="muted">08.12.2026, 16:05</span> статус: Не внедрено → Частично <span class="muted">· А. Соколова</span></li>
+                  <li><span class="muted">02.12.2026, 11:40</span> ответственный: — → М. Орлова <span class="muted">· А. Соколова</span></li>
+                </ul>
+              </details>
+            </div>
+          </div>
+
+          <div class="row" id="sg3.12">
+            <div class="row-main">
+              <span class="sg-id">3.12</span>
+              <div>
+                <button class="sg-title" type="button" aria-expanded="false">Сегментировать обработку данных по уровню конфиденциальности</button>
+                <div class="sg-meta">
+                  <span class="ig-tag">IG2</span><span>Protect · защита</span><span>Сеть</span>
+                  <span class="muted">вне объёма IG1</span>
+                </div>
+              </div>
+              <div class="sg-work">
+                <fieldset class="verdict">
+                  <legend>Вердикт для меры 3.12</legend>
+                  <label class="v-no"><input type="radio" name="v312"><span>Не внедрено</span></label>
+                  <label class="v-pt"><input type="radio" name="v312"><span>Частично</span></label>
+                  <label class="v-ok"><input type="radio" name="v312"><span>Внедрено</span></label>
+                  <label class="v-na"><input type="radio" name="v312" checked><span>Не применимо</span></label>
+                </fieldset>
+              </div>
+            </div>
+            <div class="detail na-reason">
+              <b>Основание исключения.</b> Обработка конфиденциальных данных вынесена в отдельный
+              контур у провайдера; сегментация на стороне банка не применима.
+              <span class="muted">Указано А. Соколовой 02.12.2026</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="note">
+        <h4><span class="marker">3</span> Один плоский список вместо 18 аккордеонов</h4>
+        <p>Все меры в объёме рендерятся одним списком, сгруппированным по контролю; заголовок
+          группы закрепляется и несёт номер, название и чип внедрения. Слева — рейка из 18
+          контролей с чипами: навигация вместо поиска вслепую по раскрытиям. Скрытого
+          состояния, которое можно потерять, больше нет.</p>
+        <p>153 строки с живыми полями превышают порог виртуализации (&gt;50). Сначала —
+          <code>content-visibility: auto</code> с <code>contain-intrinsic-size</code> на
+          группу (применено в этом макете, бесплатно); <code>virtua</code> — только если
+          замеры покажут, что закреплённые заголовки требуют большего. Это вопрос 5 к ревью.</p>
+        <p class="fixes">Закрывает C1 и C11.</p>
+      </div>
+
+      <div class="note">
+        <h4><span class="marker">4</span> <span class="marker">5</span> Строка в покое показывает всё, что нужно вердикту</h4>
+        <p>Код, название, IG, функция, вердикт, ответственный, срок, число файлов и число
+          записей истории — одна строка. Остаётся <b>одно</b> раскрытие: описание, комментарий,
+          файлы, история строки. Сегодня, чтобы назначить ответственного, нужно три действия
+          до первого нажатия клавиши: раскрыть контроль, раскрыть меру, затем поле.</p>
+        <p><b>Вердикт — сегментированный переключатель, а не <code>&lt;select&gt;</code>.</b>
+          Четыре варианта — учебный случай для группы радиокнопок: текущий вердикт читается
+          без открытия, установка — одно нажатие вместо двух, а <code>fieldset</code> и
+          <code>legend</code> дают доступное имя, которого сегодня нет ни у одного из 153
+          селектов. Цвета — существующие полосы статусов, без новых оттенков.</p>
+        <p class="fixes">Закрывает C2 и C8.</p>
+      </div>
+
+      <div class="note">
+        <h4><span class="marker">6</span> Ответственный, срок и приоритет не исчезают</h4>
+        <p>Сегодня они рендерятся только при вердикте «Не внедрено» или «Частично». Поставьте
+          «Внедрено» — и ответственный со сроком пропадают с экрана, оставаясь в базе
+          (см. строку 3.1 выше: поля приглушены, но читаемы). Сохранённые данные нельзя
+          прятать сменой статуса: аудитор должен видеть, кто и к какому сроку закрывал меру,
+          уже после того как она закрыта.</p>
+        <p class="fixes">Закрывает C4.</p>
+      </div>
+
+      <div class="note">
+        <h4><span class="marker">7</span> «Не применимо» объясняется и перечисляется</h4>
+        <p>Исключение по «не применимо» убирает меру из <i>обеих</i> частей отношения — это
+          честный приём, и именно поэтому он должен быть предъявляемым. В строке 3.12 выше
+          основание исключения показано прямо под мерой, а плитка «3 неприменимо» справа —
+          ссылка на список таких мер с их основаниями.</p>
+        <p><b>Требование указывать основание — больше, чем дизайн:</b> оно меняет то, что
+          продукт требует до того, как исключение начнёт считаться. Это вопрос контракта
+          оценки, и он вынесен CTO и SME (вопрос 3 в proposal.md), а не решён здесь.
+          Перечислимость исключений — чистый интерфейс и может выйти при любом ответе.</p>
+        <p class="fixes">Закрывает C5. Арифметика исключения не меняется.</p>
+      </div>
+
+      <div class="note">
+        <h4><span class="marker">9</span> Доказательства — как доказательства</h4>
+        <p>Удаление файла получает <code>aria-label="Удалить файл {имя}"</code> вместо
+          безымянного <code>×</code> и окно отмены вместо немедленного <code>DELETE</code>.
+          Сегодня это неподписанная кнопка, которая необратимо удаляет доказательство без
+          подтверждения. Загрузка показывает прогресс, допустимые типы и предел размера.
+          «Завершить оценку» подтверждается с названным последствием: оценка станет
+          неизменяемой.</p>
+        <p class="fixes">Закрывает C9 и C10.</p>
+      </div>
+    </div>
+
+    <!-- 8 — verdict rail -->
+    <aside class="side">
+      <div class="tile tile-target">
+        <div class="tile-value">41 %</div>
+        <div class="tile-label">внедрено мер защиты в объёме IG1</div>
+        <div class="tile-note">
+          18 полностью, 9 частично из <a href="#">53 учитываемых</a> ·
+          <a href="#">3 неприменимо</a>
+        </div>
+      </div>
+      <div class="tile">
+        <div class="tile-value">26</div>
+        <div class="tile-label">мер требуют работы</div>
+        <div class="tile-note"><a href="#">План устранения</a> · 7 без ответственного</div>
+      </div>
+      <div class="tile">
+        <div class="tile-value">47</div>
+        <div class="tile-label">изменений вердиктов</div>
+        <div class="tile-note"><a href="#">Журнал оценки</a> · последнее 08.12.2026</div>
+      </div>
+
+      <div class="card">
+        <h3>По функциям</h3>
+        <div class="bands">
+          <div class="band-row"><span class="muted">Govern</span><span class="band-track"><span class="band-fill" style="width:72%"></span></span><span class="band-val">72 %</span></div>
+          <div class="band-row"><span class="muted">Identify</span><span class="band-track"><span class="band-fill" style="width:81%"></span></span><span class="band-val">81 %</span></div>
+          <div class="band-row"><span class="muted">Protect</span><span class="band-track"><span class="band-fill" style="width:38%"></span></span><span class="band-val">38 %</span></div>
+          <div class="band-row"><span class="muted">Detect</span><span class="band-track"><span class="band-fill" style="width:29%"></span></span><span class="band-val">29 %</span></div>
+          <div class="band-row"><span class="muted">Respond</span><span class="band-track"><span class="band-fill" style="width:25%"></span></span><span class="band-val">25 %</span></div>
+          <div class="band-row"><span class="muted">Recover</span><span class="band-track"><span class="band-fill" style="width:45%"></span></span><span class="band-val">45 %</span></div>
+        </div>
+        <p class="muted small" style="margin:9px 0 0">Recover 45 % при расчётном RTO 4 ч из
+          BIA «Ядра» — здесь две половины продукта сходятся. <a href="#">Опросник системы</a></p>
+      </div>
+    </aside>
+  </div>
+
+  <div class="note">
+    <h4><span class="marker">8</span> Каждая цифра ведёт к тому, из чего она сложилась</h4>
+    <p>Плитки сохраняют числа и получают адресатов: процент внедрения → учитываемые строки,
+      разрывы → план устранения, «не применимо» → список исключений, журнал → история оценки.
+      <code>BandBars</code> по функциям безопасности переезжает к рабочему листу, чтобы форма
+      аудита была видна во время работы, а не только на «Аналитике». Последняя строка
+      связывает Recover с расчётным RTO из BIA — стык, на котором, по миссии, сходятся обе
+      половины продукта.</p>
+  </div>
+
+  <div class="note">
+    <h4>Что не меняется</h4>
+    <p>Правила оценки (вердикты, частично = 0.5, исключение «не применимо» из обеих частей
+      отношения, объём по IG), границы ролей (<code>canEdit</code> на вердиктах и действиях,
+      <code>readOnly</code> для завершённой оценки, изоляция по клиентам), неизменность
+      опубликованного каталога и закрепление аудита к версии, append-only история. Ни одного
+      нового токена, шрифта или тени.</p>
+  </div>
+
+</div>
+
+<script>
+  const btn = document.getElementById("theme");
+  btn.addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    btn.textContent = dark ? "Тёмная тема" : "Светлая тема";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#05141e" : "#071018";
+  });
+</script>
+<style>
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+             clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+</style>
+</body>
+</html>
