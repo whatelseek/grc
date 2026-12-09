@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "build:demo": "cp ../backend/app/data/questionnaire_v1.json src/demo/questionnaire.json && tsc -b && VITE_DEMO=1 vite build --outDir dist-demo",
     "preview": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "react": "18.3.1",
@@ -16,10 +18,19 @@
     "react-router-dom": "6.28.0"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "6.6.3",
+    "@testing-library/react": "16.2.0",
+    "@testing-library/user-event": "14.6.1",
+    "@types/node": "22.13.4",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.0.0",
     "typescript": "5.6.3",
-    "vite": "5.4.11"
+    "vite": "5.4.11",
+    "vitest": "3.0.5"
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true
   }
 }
