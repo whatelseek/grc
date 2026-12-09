@@ -289,3 +289,140 @@ def test_framework_version_is_recorded_on_the_assessment(
     body = _assessment(client, auth(consultant), org)
     assert body["framework"] == "cis"
     assert body["framework_version"] == load_framework()["version"]
+
+
+def test_respondents_cannot_save_items_to_an_assessment(
+    client, make_user, make_client_org, auth
+):
+    """Respondents must not be able to edit assessment items (verdicts, owner, etc.)."""
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    respondent, _ = make_user(Role.respondent, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Consultant can save items
+    resp = client.patch(
+        f"/api/assessments/{assessment['id']}/items",
+        json={"items": [{"safeguard_id": IG1[0], "status": "implemented"}]},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+    # Respondent cannot save items
+    resp = client.patch(
+        f"/api/assessments/{assessment['id']}/items",
+        json={"items": [{"safeguard_id": IG1[1], "status": "implemented"}]},
+        headers=auth(respondent),
+    )
+    assert resp.status_code == 403
+
+
+def test_cross_tenant_write_to_assessment_items_returns_403(
+    client, make_user, make_client_org, auth
+):
+    """Consultants cannot edit items of assessments belonging to other clients."""
+    mine, theirs = make_client_org("Мой"), make_client_org("Чужой")
+    consultant, _ = make_user(Role.consultant, clients=[mine])
+    admin, _ = make_user(Role.admin)
+    headers = auth(consultant)
+    their_assessment = _assessment(client, auth(admin), theirs)
+
+    # Consultant cannot save items to other client's assessment
+    resp = client.patch(
+        f"/api/assessments/{their_assessment['id']}/items",
+        json={"items": [{"safeguard_id": IG1[0], "status": "implemented"}]},
+        headers=headers,
+    )
+    assert resp.status_code == 403
+
+
+def test_admin_can_write_audit_items_and_creates_history(
+    client, make_user, make_client_org, auth
+):
+    """Admins can write audit items and each change creates a history row."""
+    org = make_client_org()
+    admin, _ = make_user(Role.admin)
+    headers = auth(admin)
+    assessment = _assessment(client, headers, org)
+
+    # Admin saves items
+    resp = client.patch(
+        f"/api/assessments/{assessment['id']}/items",
+        json={"items": [{"safeguard_id": IG1[0], "status": "implemented", "owner": "Admin", "notes": "Done"}]},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+    # Verify history was created
+    history = client.get(f"/api/assessments/{assessment['id']}/history", headers=headers).json()
+    assert len(history) >= 2  # status + owner + notes changes
+    status_change = next((h for h in history if h["field"] == "status"), None)
+    assert status_change is not None
+    assert status_change["old_value"] == "not_implemented"
+    assert status_change["new_value"] == "implemented"
+    assert status_change["changed_by"] == "admin"  # full_name from make_user fixture
+
+    # Verify item was updated
+    detail = client.get(f"/api/assessments/{assessment['id']}", headers=headers).json()
+    item = next(i for i in detail["items"] if i["safeguard_id"] == IG1[0])
+    assert item["status"] == "implemented"
+    assert item["owner"] == "Admin"
+    assert item["notes"] == "Done"
+
+
+def test_consultant_can_write_audit_items_and_creates_history(
+    client, make_user, make_client_org, auth
+):
+    """Consultants can write audit items for their own clients and each change creates a history row."""
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Consultant saves items
+    resp = client.patch(
+        f"/api/assessments/{assessment['id']}/items",
+        json={"items": [{"safeguard_id": IG1[0], "status": "partial", "owner": "Consultant", "notes": "In progress"}]},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+    # Verify history was created
+    history = client.get(f"/api/assessments/{assessment['id']}/history", headers=headers).json()
+    assert len(history) >= 2
+    status_change = next((h for h in history if h["field"] == "status"), None)
+    assert status_change is not None
+    assert status_change["old_value"] == "not_implemented"
+    assert status_change["new_value"] == "partial"
+
+    # Verify item was updated
+    detail = client.get(f"/api/assessments/{assessment['id']}", headers=headers).json()
+    item = next(i for i in detail["items"] if i["safeguard_id"] == IG1[0])
+    assert item["status"] == "partial"
+    assert item["owner"] == "Consultant"
+    assert item["notes"] == "In progress"
+
+
+def test_completed_assessment_returns_409_on_item_save(
+    client, make_user, make_client_org, auth
+):
+    """Completed audits return 409 when attempting to save items."""
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Complete the assessment
+    done = client.patch(
+        f"/api/assessments/{assessment['id']}", json={"status": "completed"}, headers=headers
+    ).json()
+    assert done["completed_at"] is not None
+
+    # Attempt to save items should return 409
+    blocked = client.patch(
+        f"/api/assessments/{assessment['id']}/items",
+        json={"items": [{"safeguard_id": IG1[0], "status": "implemented"}]},
+        headers=headers,
+    )
+    assert blocked.status_code == 409
