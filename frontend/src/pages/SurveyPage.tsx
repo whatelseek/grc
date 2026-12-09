@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import DamageMatrix from "../components/DamageMatrix";
 import QuestionField from "../components/QuestionField";
 import ResultPanel from "../components/ResultPanel";
-import { api } from "../lib/api";
+import { api, getToken } from "../lib/api";
 import { canEdit, useAuth } from "../lib/auth";
 import { confirmAction } from "../lib/confirm";
 import { STATUS_LABELS } from "../lib/format";
@@ -24,7 +24,7 @@ export default function SurveyPage() {
 
   const pending = useRef<Map<number, Answer>>(new Map());
   const timer = useRef<number | null>(null);
-  const flushing = useRef<Promise<void> | null>(null);
+  const flushing = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
     if (!surveyId) return;
@@ -37,8 +37,8 @@ export default function SurveyPage() {
       .catch((err) => setError(err.message));
   }, [surveyId]);
 
-  const flush = useCallback(async () => {
-    if (!surveyId || pending.current.size === 0) return;
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (!surveyId || pending.current.size === 0) return true;
     // If a flush is already in flight, return that promise so callers await it
     if (flushing.current) return flushing.current;
 
@@ -72,6 +72,7 @@ export default function SurveyPage() {
           if (timer.current) window.clearTimeout(timer.current);
           timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
         }
+        return true;
       } catch (err) {
         setSaving("error");
         setError(err instanceof Error ? err.message : "Не удалось сохранить");
@@ -85,7 +86,7 @@ export default function SurveyPage() {
 
     flushing.current = flushPromise;
     try {
-      await flushPromise;
+      return await flushPromise;
     } finally {
       flushing.current = null;
     }
@@ -98,12 +99,20 @@ export default function SurveyPage() {
         // Try to send via sendBeacon/keepalive fetch
         const batch = [...pending.current.values()];
         const data = JSON.stringify({ answers: batch });
-        const url = `/api/surveys/${surveyId}/answers`;
+        const url = `${api.baseUrl}/surveys/${surveyId}/answers`;
+        const token = getToken();
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (token) headers["Authorization"] = `Bearer ${token}`;
         try {
           if (navigator.sendBeacon) {
-            navigator.sendBeacon(url, data);
+            // sendBeacon doesn't support custom headers, fall back to keepalive fetch when we have a token
+            if (token) {
+              fetch(url, { method: "PATCH", body: data, keepalive: true, headers });
+            } else {
+              navigator.sendBeacon(url, data);
+            }
           } else {
-            fetch(url, { method: "PATCH", body: data, keepalive: true, headers: { "Content-Type": "application/json" } });
+            fetch(url, { method: "PATCH", body: data, keepalive: true, headers });
           }
         } catch {
           // ignore
@@ -159,7 +168,29 @@ export default function SurveyPage() {
     }
     if (!confirmed) return;
 
-    await flush();
+    // Gate one-way actions on empty pending queue after flush
+    // Loop flush-until-empty with a small bound (max 3 retries)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ok = await flush();
+      if (!ok) {
+        // flush() returns false only when there's nothing to flush
+        break;
+      }
+      if (pending.current.size === 0) {
+        break;
+      }
+      // If we're at the last attempt and still have pending, fail closed
+      if (attempt === 2) {
+        setError("Несохранённые изменения — опрос не отправлен. Попробуйте ещё раз.");
+        return;
+      }
+    }
+    // Final check: abort if pending is still non-empty
+    if (pending.current.size > 0) {
+      setError("Несохранённые изменения — опрос не отправлен. Попробуйте ещё раз.");
+      return;
+    }
+
     setError(null);
     try {
       setSurvey(await api.post<SurveyDetail>(`/surveys/${surveyId}/${action}`));
