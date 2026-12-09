@@ -12,11 +12,15 @@
 Every merge into `claude/confident-hypatia-tjsqqv` must produce a verified DevOps rollout to `grc-dev` of that exact commit.
 
 1. GitHub workflow `Publish images and flag grc-dev deploy` builds and pushes `ghcr.io/whatelseek/grc-backend` and `ghcr.io/whatelseek/grc-web` tagged with the short SHA, records digests, and opens a GitHub Deployment for environment `grc-dev` in state `queued`.
-2. DevOps runs the Helm upgrade below with those digests (immutable references).
+2. DevOps runs the Helm upgrade below with those digests (immutable references) and `imagePullSecrets: [{name: ghcr-pull}]` while packages are private.
 3. DevOps marks the GitHub Deployment `success` (or `failure`) and records the deploy on the tracking Paperclip issue (commit, digests, Helm revision, smoke result).
 4. A missed or failed rollout stays visible on the GitHub Deployment and on the Paperclip issue; DevOps owns the retry. Retries are safe: same chart, same digest values, `helm upgrade --install`.
 
 Branch protection and required PR approvals are unchanged. This runbook does not bypass them.
+
+## GHCR pull secret
+
+Packages are private until made public. Cluster pull uses Secret `ghcr-pull` (`kubernetes.io/dockerconfigjson` for `ghcr.io`). Recreate it only with a credential that can read the packages; never paste the token into an issue comment or chart values.
 
 ## Database gate (do not skip)
 
@@ -56,10 +60,17 @@ Live objects were applied as plain manifests. First install must adopt them with
   --set backend.image.digest="$BACKEND_DIGEST" \
   --set web.image.tag="$COMMIT" \
   --set web.image.digest="$WEB_DIGEST" \
+  --set-json 'imagePullSecrets=[{"name":"ghcr-pull"}]' \
   --wait --timeout 10m
 ```
 
 `--take-ownership` is required once so Helm adopts existing `backend`, `web`, Services, and Ingress without recreating them under new names.
+
+## Prior recoverable app version (2026-12-09 pre-Helm)
+
+- backend: `docker.io/library/grc-backend:6530b63` (`imagePullPolicy: Never`)
+- web: `ttl.sh/vexa-grc-web:24h`
+- Rollback after Helm adoption: `helm rollback grc <revision> -n grc-dev` (preferred) or re-apply prior image digests via `helm upgrade` with the recorded digests.
 
 ## Rollback
 
