@@ -7,6 +7,11 @@ on:
   push:
     branches:
       - claude/confident-hypatia-tjsqqv
+  # Allow the first image publish from this PR before the workflow exists on the default branch.
+  pull_request:
+    branches:
+      - claude/confident-hypatia-tjsqqv
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       ref:
@@ -41,7 +46,13 @@ jobs:
       - name: Resolve checkout ref
         id: meta
         run: |
-          REF="${{ github.event.inputs.ref || github.sha }}"
+          if [ -n "${{ github.event.inputs.ref }}" ]; then
+            REF="${{ github.event.inputs.ref }}"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            REF="${{ github.event.pull_request.head.sha }}"
+          else
+            REF="${{ github.sha }}"
+          fi
           echo "checkout_ref=$REF" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
@@ -131,6 +142,8 @@ jobs:
   flag-deploy:
     name: Flag DevOps grc-dev deploy required
     needs: publish-images
+    # Only queue the environment Deployment on the base branch (post-merge), not on PR builds.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Create queued GitHub Deployment
