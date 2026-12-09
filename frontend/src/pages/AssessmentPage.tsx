@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import SafeguardRow from "../components/SafeguardRow";
 import { api, downloadUrl } from "../lib/api";
 import { canEdit, useAuth } from "../lib/auth";
+import { confirmAction } from "../lib/confirm";
 import {
   ASSESSMENT_STATUS_LABELS,
   FUNCTION_LABELS,
@@ -24,16 +25,6 @@ import type {
 const AUTOSAVE_DELAY_MS = 700;
 type StatusFilter = "all" | ImplementationStatus | "open";
 
-function confirmAction(message: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (window.confirm(message)) {
-      resolve(true);
-    } else {
-      resolve(false);
-    }
-  });
-}
-
 export default function AssessmentPage() {
   const { assessmentId } = useParams<{ assessmentId: string }>();
   const { user } = useAuth();
@@ -49,7 +40,7 @@ export default function AssessmentPage() {
 
   const pending = useRef<Map<string, AssessmentItem>>(new Map());
   const timer = useRef<number | null>(null);
-  const flushing = useRef(false);
+  const flushing = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     if (!assessmentId) return;
@@ -75,48 +66,89 @@ export default function AssessmentPage() {
       .catch((err) => setError(err.message));
   }, [assessmentId]);
 
+  
   const flush = useCallback(async () => {
-    if (!assessmentId || pending.current.size === 0 || flushing.current) return;
-    flushing.current = true;
+    if (!assessmentId || pending.current.size === 0) return;
+    // If a flush is already in flight, return that promise so callers await it
+    if (flushing.current) return flushing.current;
+
     // Snapshot the batch to send; do NOT clear pending before awaiting
     const batch = [...pending.current.values()];
     // Track which keys we are sending so we can selectively clear on success
     const sentKeys = new Set(batch.map((item) => item.safeguard_id));
-    setSaving("saving");
-    try {
-      const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}/items`, {
-        items: batch.map(({ evidence: _evidence, ...rest }) => rest),
-      });
-      // On success: remove a pending key only if its current value is still the
-      // same object we sent — keep any newer edit queued while the request was in flight.
-      for (const key of sentKeys) {
-        const sent = batch.find((i) => i.safeguard_id === key);
-        const current = pending.current.get(key);
-        if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
-          pending.current.delete(key);
+
+    const flushPromise = (async () => {
+      setSaving("saving");
+      try {
+        const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}/items`, {
+          items: batch.map(({ evidence: _evidence, ...rest }) => rest),
+        });
+        // On success: remove a pending key only if its current value is still the
+        // same object we sent — keep any newer edit queued while the request was in flight.
+        for (const key of sentKeys) {
+          const sent = batch.find((i) => i.safeguard_id === key);
+          const current = pending.current.get(key);
+          if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
+            pending.current.delete(key);
+          }
         }
+        setAssessment(updated);
+        // Only show "saved" if queue is actually empty after this flush
+        if (pending.current.size === 0) {
+          setSaving("saved");
+        }
+        // Re-arm timer if there are still pending edits
+        if (pending.current.size > 0) {
+          if (timer.current) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
+        }
+      } catch (err) {
+        setSaving("error");
+        setError(err instanceof Error ? err.message : "Не удалось сохранить");
+        // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
+        // so the failed values (and any newer edits) are already there; a blind re-set
+        // would reintroduce silent loss.
+        // Re-throw so callers (one-way actions) can treat failed flush as hard stop
+        throw err;
       }
-      setAssessment(updated);
-      setSaving("saved");
-    } catch (err) {
-      setSaving("error");
-      setError(err instanceof Error ? err.message : "Не удалось сохранить");
-      // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
-      // so the failed values (and any newer edits) are already there; a blind re-set
-      // would reintroduce silent loss.
+    })();
+
+    flushing.current = flushPromise;
+    try {
+      await flushPromise;
     } finally {
-      flushing.current = false;
+      flushing.current = null;
     }
   }, [assessmentId]);
 
+  // Save on unmount/tab close using keepalive fetch so pending answers have a working last-chance send
   useEffect(() => {
-    const handler = () => void flush();
+    const handler = (event: BeforeUnloadEvent) => {
+      if (pending.current.size > 0) {
+        // Try to send via sendBeacon/keepalive fetch
+        const batch = [...pending.current.values()];
+        const data = JSON.stringify({
+          items: batch.map(({ evidence: _evidence, ...rest }) => rest),
+        });
+        const url = `${api.baseUrl}/assessments/${assessmentId}/items`;
+        try {
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon(url, data);
+          } else {
+            fetch(url, { method: "PATCH", body: data, keepalive: true, headers: { "Content-Type": "application/json" } });
+          }
+        } catch {
+          // ignore
+        }
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
     window.addEventListener("beforeunload", handler);
     return () => {
       window.removeEventListener("beforeunload", handler);
-      void flush();
     };
-  }, [flush]);
+  }, [assessmentId]);
 
   const queue = useCallback(
     (safeguardId: string, patch: Partial<AssessmentItem>) => {

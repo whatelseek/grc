@@ -6,20 +6,11 @@ import QuestionField from "../components/QuestionField";
 import ResultPanel from "../components/ResultPanel";
 import { api } from "../lib/api";
 import { canEdit, useAuth } from "../lib/auth";
+import { confirmAction } from "../lib/confirm";
 import { STATUS_LABELS } from "../lib/format";
 import type { Answer, Issue, SurveyDetail, Template } from "../lib/types";
 
 const AUTOSAVE_DELAY_MS = 700;
-
-function confirmAction(message: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (window.confirm(message)) {
-      resolve(true);
-    } else {
-      resolve(false);
-    }
-  });
-}
 
 export default function SurveyPage() {
   const { surveyId } = useParams<{ surveyId: string }>();
@@ -33,7 +24,7 @@ export default function SurveyPage() {
 
   const pending = useRef<Map<number, Answer>>(new Map());
   const timer = useRef<number | null>(null);
-  const flushing = useRef(false);
+  const flushing = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     if (!surveyId) return;
@@ -47,48 +38,85 @@ export default function SurveyPage() {
   }, [surveyId]);
 
   const flush = useCallback(async () => {
-    if (!surveyId || pending.current.size === 0 || flushing.current) return;
-    flushing.current = true;
+    if (!surveyId || pending.current.size === 0) return;
+    // If a flush is already in flight, return that promise so callers await it
+    if (flushing.current) return flushing.current;
+
     // Snapshot the batch to send; do NOT clear pending before awaiting
     const batch = [...pending.current.values()];
     // Track which keys we are sending so we can selectively clear on success
     const sentKeys = new Set(batch.map((ans) => ans.question_code));
-    setSaving("saving");
-    try {
-      const updated = await api.patch<SurveyDetail>(`/surveys/${surveyId}/answers`, {
-        answers: batch,
-      });
-      // On success: remove a pending key only if its current value is still the
-      // same object we sent — keep any newer edit queued while the request was in flight.
-      for (const key of sentKeys) {
-        const sent = batch.find((a) => a.question_code === key);
-        const current = pending.current.get(key);
-        if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
-          pending.current.delete(key);
+
+    const flushPromise = (async () => {
+      setSaving("saving");
+      try {
+        const updated = await api.patch<SurveyDetail>(`/surveys/${surveyId}/answers`, {
+          answers: batch,
+        });
+        // On success: remove a pending key only if its current value is still the
+        // same object we sent — keep any newer edit queued while the request was in flight.
+        for (const key of sentKeys) {
+          const sent = batch.find((a) => a.question_code === key);
+          const current = pending.current.get(key);
+          if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
+            pending.current.delete(key);
+          }
         }
+        setSurvey(updated);
+        // Only show "saved" if queue is actually empty after this flush
+        if (pending.current.size === 0) {
+          setSaving("saved");
+        }
+        // Re-arm timer if there are still pending edits
+        if (pending.current.size > 0) {
+          if (timer.current) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
+        }
+      } catch (err) {
+        setSaving("error");
+        setError(err instanceof Error ? err.message : "Не удалось сохранить");
+        // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
+        // so the failed values (and any newer edits) are already there; a blind re-set
+        // would reintroduce silent loss.
+        // Re-throw so callers (one-way actions) can treat failed flush as hard stop
+        throw err;
       }
-      setSurvey(updated);
-      setSaving("saved");
-    } catch (err) {
-      setSaving("error");
-      setError(err instanceof Error ? err.message : "Не удалось сохранить");
-      // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
-      // so the failed values (and any newer edits) are already there; a blind re-set
-      // would reintroduce silent loss.
+    })();
+
+    flushing.current = flushPromise;
+    try {
+      await flushPromise;
     } finally {
-      flushing.current = false;
+      flushing.current = null;
     }
   }, [surveyId]);
 
-  // Save on unmount/tab close so a half-finished edit is not lost.
+  // Save on unmount/tab close using keepalive fetch so pending answers have a working last-chance send
   useEffect(() => {
-    const handler = () => void flush();
+    const handler = (event: BeforeUnloadEvent) => {
+      if (pending.current.size > 0) {
+        // Try to send via sendBeacon/keepalive fetch
+        const batch = [...pending.current.values()];
+        const data = JSON.stringify({ answers: batch });
+        const url = `/api/surveys/${surveyId}/answers`;
+        try {
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon(url, data);
+          } else {
+            fetch(url, { method: "PATCH", body: data, keepalive: true, headers: { "Content-Type": "application/json" } });
+          }
+        } catch {
+          // ignore
+        }
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
     window.addEventListener("beforeunload", handler);
     return () => {
       window.removeEventListener("beforeunload", handler);
-      void flush();
     };
-  }, [flush]);
+  }, [surveyId]);
 
   const queue = useCallback(
     (code: number, patch: Partial<Answer>) => {
