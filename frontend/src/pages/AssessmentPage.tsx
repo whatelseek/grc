@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import SafeguardRow from "../components/SafeguardRow";
-import { api, downloadUrl } from "../lib/api";
+import { api, downloadUrl, getToken } from "../lib/api";
 import { canEdit, useAuth } from "../lib/auth";
 import { confirmAction } from "../lib/confirm";
 import {
@@ -40,7 +40,7 @@ export default function AssessmentPage() {
 
   const pending = useRef<Map<string, AssessmentItem>>(new Map());
   const timer = useRef<number | null>(null);
-  const flushing = useRef<Promise<void> | null>(null);
+  const flushing = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
     if (!assessmentId) return;
@@ -67,8 +67,8 @@ export default function AssessmentPage() {
   }, [assessmentId]);
 
   
-  const flush = useCallback(async () => {
-    if (!assessmentId || pending.current.size === 0) return;
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (!assessmentId || pending.current.size === 0) return true;
     // If a flush is already in flight, return that promise so callers await it
     if (flushing.current) return flushing.current;
 
@@ -102,6 +102,7 @@ export default function AssessmentPage() {
           if (timer.current) window.clearTimeout(timer.current);
           timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
         }
+        return true;
       } catch (err) {
         setSaving("error");
         setError(err instanceof Error ? err.message : "Не удалось сохранить");
@@ -115,7 +116,7 @@ export default function AssessmentPage() {
 
     flushing.current = flushPromise;
     try {
-      await flushPromise;
+      return await flushPromise;
     } finally {
       flushing.current = null;
     }
@@ -131,11 +132,19 @@ export default function AssessmentPage() {
           items: batch.map(({ evidence: _evidence, ...rest }) => rest),
         });
         const url = `${api.baseUrl}/assessments/${assessmentId}/items`;
+        const token = getToken();
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (token) headers["Authorization"] = `Bearer ${token}`;
         try {
           if (navigator.sendBeacon) {
-            navigator.sendBeacon(url, data);
+            // sendBeacon doesn't support custom headers, fall back to keepalive fetch when we have a token
+            if (token) {
+              fetch(url, { method: "PATCH", body: data, keepalive: true, headers });
+            } else {
+              navigator.sendBeacon(url, data);
+            }
           } else {
-            fetch(url, { method: "PATCH", body: data, keepalive: true, headers: { "Content-Type": "application/json" } });
+            fetch(url, { method: "PATCH", body: data, keepalive: true, headers });
           }
         } catch {
           // ignore
@@ -192,7 +201,28 @@ export default function AssessmentPage() {
     );
     if (!confirmed) return;
 
-    await flush();
+    // Gate one-way action on empty pending queue after flush
+    // flush() throws on failure (reject path); catch to treat failed flush as hard stop
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await flush();
+      } catch {
+        setError("Несохранённые изменения — целевая группа не изменена. Попробуйте ещё раз.");
+        return;
+      }
+      if (pending.current.size === 0) {
+        break;
+      }
+      if (attempt === 2) {
+        setError("Несохранённые изменения — целевая группа не изменена. Попробуйте ещё раз.");
+        return;
+      }
+    }
+    if (pending.current.size > 0) {
+      setError("Несохранённые изменения — целевая группа не изменена. Попробуйте ещё раз.");
+      return;
+    }
+
     const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}`, {
       target_ig: targetIg,
     });
@@ -206,7 +236,29 @@ export default function AssessmentPage() {
       const confirmed = await confirmAction("Завершить оценку? Это действие нельзя отменить без возврата в работу.");
       if (!confirmed) return;
     }
-    await flush();
+
+    // Gate one-way action on empty pending queue after flush
+    // flush() throws on failure (reject path); catch to treat failed flush as hard stop
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await flush();
+      } catch {
+        setError("Несохранённые изменения — статус не изменён. Попробуйте ещё раз.");
+        return;
+      }
+      if (pending.current.size === 0) {
+        break;
+      }
+      if (attempt === 2) {
+        setError("Несохранённые изменения — статус не изменён. Попробуйте ещё раз.");
+        return;
+      }
+    }
+    if (pending.current.size > 0) {
+      setError("Несохранённые изменения — статус не изменён. Попробуйте ещё раз.");
+      return;
+    }
+
     const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}`, { status });
     setAssessment(updated);
   }
