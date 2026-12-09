@@ -1,0 +1,9 @@
+GRC release {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+Managed: Deployment/Service backend, Deployment/Service web, Service {{ .Values.web.loadBalancer.name }}, Ingress {{ .Values.ingress.name }}.
+NOT managed: db Deployment/Service, Secret {{ .Values.existingSecret }}, PVCs.
+
+Backend image: {{ include "grc.backendImage" . }}
+Web image:     {{ include "grc.webImage" . }}
+
+Record this revision on the tracking issue and mark the GitHub Deployment success after smoke.

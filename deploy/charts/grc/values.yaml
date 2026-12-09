@@ -1,0 +1,80 @@
+# Application chart for grc-dev.
+# Does NOT manage: Deployment/Service db, Secret grc-secrets, or any PVC.
+# Those stay outside Helm until a reviewed data-preserving DB transition exists.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Existing secret name; chart only references keys, never creates or mutates it.
+existingSecret: grc-secrets
+
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/whatelseek/grc-backend
+    tag: "75fc9f4"
+    digest: "" # set to sha256:... for immutable deploys
+    pullPolicy: IfNotPresent
+  service:
+    port: 8000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+      ephemeral-storage: 128Mi
+    limits:
+      memory: 1Gi
+      ephemeral-storage: 1Gi
+  evidence:
+    sizeLimit: 1Gi
+
+web:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/whatelseek/grc-web
+    tag: "75fc9f4"
+    digest: ""
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+    targetPort: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 256Mi
+      ephemeral-storage: 256Mi
+  # Preserve the live LoadBalancer that external traffic already uses.
+  loadBalancer:
+    enabled: true
+    name: grc-web-lb
+    port: 80
+    targetPort: 8080
+    nodePort: 30481
+
+ingress:
+  enabled: true
+  name: grc
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+  hosts:
+    - host: ""
+      paths:
+        - path: /
+          pathType: Prefix
+    - host: grc-dev.vexa.cloud
+      paths:
+        - path: /
+          pathType: Prefix
+    - host: grc-dev.apps.vexa.home
+      paths:
+        - path: /
+          pathType: Prefix
+
+# Image pull secret for private GHCR packages (optional).
+imagePullSecrets: []
