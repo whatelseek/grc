@@ -170,11 +170,13 @@ export default function SurveyPage() {
 
     // Gate one-way actions on empty pending queue after flush
     // Loop flush-until-empty with a small bound (max 3 retries)
+    // flush() throws on failure (reject path); catch to treat failed flush as hard stop
     for (let attempt = 0; attempt < 3; attempt++) {
-      const ok = await flush();
-      if (!ok) {
-        // flush() returns false only when there's nothing to flush
-        break;
+      try {
+        await flush();
+      } catch {
+        setError("Несохранённые изменения — опрос не отправлен. Попробуйте ещё раз.");
+        return;
       }
       if (pending.current.size === 0) {
         break;

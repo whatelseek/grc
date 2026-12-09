@@ -234,7 +234,7 @@ def update_assessment(
 def save_items(
     assessment_id: uuid.UUID,
     payload: ItemsPatch,
-    user: User = Depends(current_user),
+    user: User = Depends(require_editor),
     db: Session = Depends(get_db),
 ) -> AssessmentDetail:
     """Autosave for the checklist: a partial set of safeguards comes back scored."""

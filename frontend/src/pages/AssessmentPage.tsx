@@ -202,10 +202,13 @@ export default function AssessmentPage() {
     if (!confirmed) return;
 
     // Gate one-way action on empty pending queue after flush
+    // flush() throws on failure (reject path); catch to treat failed flush as hard stop
     for (let attempt = 0; attempt < 3; attempt++) {
-      const ok = await flush();
-      if (!ok) {
-        break;
+      try {
+        await flush();
+      } catch {
+        setError("Несохранённые изменения — целевая группа не изменена. Попробуйте ещё раз.");
+        return;
       }
       if (pending.current.size === 0) {
         break;
@@ -235,10 +238,13 @@ export default function AssessmentPage() {
     }
 
     // Gate one-way action on empty pending queue after flush
+    // flush() throws on failure (reject path); catch to treat failed flush as hard stop
     for (let attempt = 0; attempt < 3; attempt++) {
-      const ok = await flush();
-      if (!ok) {
-        break;
+      try {
+        await flush();
+      } catch {
+        setError("Несохранённые изменения — статус не изменён. Попробуйте ещё раз.");
+        return;
       }
       if (pending.current.size === 0) {
         break;
