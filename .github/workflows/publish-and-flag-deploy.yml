@@ -1,0 +1,202 @@
+name: Publish images and flag grc-dev deploy
+
+# Mandatory merge → build → DevOps deploy path.
+# This workflow never applies cluster changes. DevOps deploys from the Paperclip host.
+
+on:
+  push:
+    branches:
+      - claude/confident-hypatia-tjsqqv
+  # Allow the first image publish from this PR before the workflow exists on the default branch.
+  pull_request:
+    branches:
+      - claude/confident-hypatia-tjsqqv
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build (sha or branch); defaults to the workflow ref"
+        required: false
+        type: string
+
+concurrency:
+  group: grc-dev-release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+  deployments: write
+
+env:
+  REGISTRY: ghcr.io
+  BACKEND_IMAGE: ghcr.io/whatelseek/grc-backend
+  WEB_IMAGE: ghcr.io/whatelseek/grc-web
+
+jobs:
+  publish-images:
+    name: Build and publish immutable images
+    runs-on: ubuntu-latest
+    outputs:
+      short_sha: ${{ steps.tags.outputs.short_sha }}
+      full_sha: ${{ steps.tags.outputs.full_sha }}
+      backend_digest: ${{ steps.push_backend.outputs.digest }}
+      web_digest: ${{ steps.push_web.outputs.digest }}
+    steps:
+      - name: Resolve checkout ref
+        id: meta
+        run: |
+          if [ -n "${{ github.event.inputs.ref }}" ]; then
+            REF="${{ github.event.inputs.ref }}"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            REF="${{ github.event.pull_request.head.sha }}"
+          else
+            REF="${{ github.sha }}"
+          fi
+          echo "checkout_ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.checkout_ref }}
+
+      - name: Set image tags from checked-out commit
+        id: tags
+        run: |
+          FULL=$(git rev-parse HEAD)
+          SHORT=$(git rev-parse --short=7 HEAD)
+          echo "full_sha=$FULL" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT" >> "$GITHUB_OUTPUT"
+          echo "Resolved commit $FULL"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend
+        id: push_backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.BACKEND_IMAGE }}:${{ steps.tags.outputs.short_sha }}
+            ${{ env.BACKEND_IMAGE }}:${{ steps.tags.outputs.full_sha }}
+          cache-from: type=gha,scope=grc-backend
+          cache-to: type=gha,mode=max,scope=grc-backend
+
+      - name: Build and push web
+        id: push_web
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.WEB_IMAGE }}:${{ steps.tags.outputs.short_sha }}
+            ${{ env.WEB_IMAGE }}:${{ steps.tags.outputs.full_sha }}
+          cache-from: type=gha,scope=grc-web
+          cache-to: type=gha,mode=max,scope=grc-web
+
+      - name: Write digest artefact
+        run: |
+          mkdir -p artifacts
+          cat > artifacts/grc-dev-images.json <<EOF
+          {
+            "commit": "${{ steps.tags.outputs.full_sha }}",
+            "short_sha": "${{ steps.tags.outputs.short_sha }}",
+            "backend": "${{ env.BACKEND_IMAGE }}@${{ steps.push_backend.outputs.digest }}",
+            "web": "${{ env.WEB_IMAGE }}@${{ steps.push_web.outputs.digest }}",
+            "backend_digest": "${{ steps.push_backend.outputs.digest }}",
+            "web_digest": "${{ steps.push_web.outputs.digest }}",
+            "owner": "DevOps",
+            "namespace": "grc-dev",
+            "helm_release": "grc"
+          }
+          EOF
+          cat artifacts/grc-dev-images.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grc-dev-images
+          path: artifacts/grc-dev-images.json
+
+      - name: Attempt to make packages public (cluster pull without pull secret)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for pkg in grc-backend grc-web; do
+            gh api --method PUT \
+              -H "Accept: application/vnd.github+json" \
+              "/orgs/whatelseek/packages/container/${pkg}/visibility" \
+              -f visibility=public || \
+            gh api --method PUT \
+              -H "Accept: application/vnd.github+json" \
+              "/user/packages/container/${pkg}/visibility" \
+              -f visibility=public || true
+          done
+
+  flag-deploy:
+    name: Flag DevOps grc-dev deploy required
+    needs: publish-images
+    # Only queue the environment Deployment on the base branch (post-merge), not on PR builds.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create queued GitHub Deployment
+        id: deploy
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const commit = '${{ needs.publish-images.outputs.full_sha }}' || context.sha;
+            const shortSha = '${{ needs.publish-images.outputs.short_sha }}';
+            const backend = '${{ needs.publish-images.outputs.backend_digest }}';
+            const web = '${{ needs.publish-images.outputs.web_digest }}';
+            const deployment = await github.rest.repos.createDeployment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: commit,
+              environment: 'grc-dev',
+              auto_merge: false,
+              required_contexts: [],
+              description: `DevOps must helm-upgrade grc to ${shortSha}`,
+              payload: {
+                backend_image: `ghcr.io/whatelseek/grc-backend@${backend}`,
+                web_image: `ghcr.io/whatelseek/grc-web@${web}`,
+                helm_release: 'grc',
+                namespace: 'grc-dev',
+                owner: 'DevOps',
+              },
+            });
+            if (!deployment.data || !deployment.data.id) {
+              throw new Error('GitHub Deployment was not created');
+            }
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: deployment.data.id,
+              state: 'queued',
+              description: 'Waiting for DevOps helm upgrade on Paperclip host',
+              environment: 'grc-dev',
+              auto_inactive: false,
+            });
+            core.setOutput('deployment_id', String(deployment.data.id));
+            core.info(`Deployment ${deployment.data.id} queued for DevOps`);
+
+      - name: Announce deploy requirement
+        run: |
+          cat <<EOF
+          ============================================================
+          GRC-DEV DEPLOY REQUIRED — owner: DevOps
+          Commit:  ${{ needs.publish-images.outputs.full_sha }}
+          Backend: ghcr.io/whatelseek/grc-backend@${{ needs.publish-images.outputs.backend_digest }}
+          Web:     ghcr.io/whatelseek/grc-web@${{ needs.publish-images.outputs.web_digest }}
+          Deployment id: ${{ steps.deploy.outputs.deployment_id }}
+          Follow docs/runbooks/grc-dev-deploy.md on the Paperclip host.
+          GitHub Deployment stays queued until DevOps marks success/failure.
+          Missed rollouts are surfaced by workflow check-missed-grc-dev-deploy.
+          ============================================================
+          EOF

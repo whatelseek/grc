@@ -1,0 +1,54 @@
+name: Check missed grc-dev deploy
+
+# Visibly fails when a grc-dev GitHub Deployment stays queued too long.
+# Owner: DevOps. Does not deploy.
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  deployments: read
+  contents: read
+
+jobs:
+  check-queued:
+    name: Fail on queued grc-dev deployments older than 2h
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect recent grc-dev deployments
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const twoHoursMs = 2 * 60 * 60 * 1000;
+            const now = Date.now();
+            const { data: deployments } = await github.rest.repos.listDeployments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              environment: 'grc-dev',
+              per_page: 20,
+            });
+            const missed = [];
+            for (const d of deployments) {
+              const { data: statuses } = await github.rest.repos.listDeploymentStatuses({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                deployment_id: d.id,
+                per_page: 5,
+              });
+              const latest = statuses[0];
+              if (!latest) continue;
+              if (latest.state !== 'queued' && latest.state !== 'pending') continue;
+              const age = now - new Date(d.created_at).getTime();
+              if (age >= twoHoursMs) {
+                missed.push({ id: d.id, sha: d.sha, state: latest.state, created_at: d.created_at });
+              }
+            }
+            if (missed.length) {
+              core.setFailed(
+                `Missed grc-dev rollout(s) owned by DevOps: ${JSON.stringify(missed, null, 2)}`
+              );
+            } else {
+              core.info('No queued/pending grc-dev deployments older than 2h');
+            }

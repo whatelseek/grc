@@ -1,0 +1,6 @@
+apiVersion: v2
+name: grc
+description: GRC Phase 0 app (backend + web) for grc-dev. Database is intentionally unmanaged.
+type: application
+version: 0.1.0
+appVersion: "75fc9f4"

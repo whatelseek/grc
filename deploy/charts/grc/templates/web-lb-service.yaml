@@ -1,0 +1,21 @@
+{{- if .Values.web.loadBalancer.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.web.loadBalancer.name }}
+  labels:
+    app: grc-web
+    {{- include "grc.labels" . | nindent 4 }}
+spec:
+  type: LoadBalancer
+  selector:
+    app: grc-web
+  ports:
+    - name: http
+      protocol: TCP
+      port: {{ .Values.web.loadBalancer.port }}
+      targetPort: {{ .Values.web.loadBalancer.targetPort }}
+      {{- if .Values.web.loadBalancer.nodePort }}
+      nodePort: {{ .Values.web.loadBalancer.nodePort }}
+      {{- end }}
+{{- end }}
