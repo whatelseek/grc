@@ -234,7 +234,7 @@ def update_assessment(
 def save_items(
     assessment_id: uuid.UUID,
     payload: ItemsPatch,
-    user: User = Depends(require_editor),
+    user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> AssessmentDetail:
     """Autosave for the checklist: a partial set of safeguards comes back scored."""
@@ -251,7 +251,14 @@ def save_items(
     for incoming in payload.items:
         item = existing.get(incoming.safeguard_id)
         if item is None:
-            item = AssessmentItem(assessment_id=assessment.id, safeguard_id=incoming.safeguard_id)
+            # Explicitly set defaults so they're available for history tracking immediately
+            item = AssessmentItem(
+                assessment_id=assessment.id,
+                safeguard_id=incoming.safeguard_id,
+                status=ImplementationStatus.not_implemented,
+                owner="",
+                notes="",
+            )
             db.add(item)
             assessment.items.append(item)
             existing[incoming.safeguard_id] = item
