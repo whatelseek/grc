@@ -72,9 +72,11 @@ export default function DamageMatrix({ matrix, levels, answers, issues, disabled
           {matrix.rows.map((row) => {
             const issue = issues.get(row.code);
             const selected = answers.get(row.code)?.level ?? "";
+            const rowId = `q${row.code}`;
+            const groupId = `${rowId}-group`;
             return (
-              <tr key={row.code} id={`q${row.code}`} className={issue?.severity === "warning" ? "row-warn" : ""}>
-                <th scope="row" className="period-col">
+              <tr key={row.code} id={rowId} className={issue?.severity === "warning" ? "row-warn" : ""}>
+                <th scope="row" className="period-col" id={groupId}>
                   <span className="code">{row.code}</span> {row.label}
                   {issue && (
                     <div className={issue.severity === "warning" ? "warn" : "todo"}>{issue.message}</div>
@@ -89,8 +91,11 @@ export default function DamageMatrix({ matrix, levels, answers, issues, disabled
                         checked={selected === level}
                         disabled={disabled}
                         onChange={() => onChange(row.code, level)}
+                        aria-labelledby={`${groupId} ${rowId}-level-${level}`}
                       />
-                      <span className="sr-only">{level}</span>
+                      <span id={`${rowId}-level-${level}`} className="sr-only">
+                        {row.label}, {level}
+                      </span>
                     </label>
                   </td>
                 ))}

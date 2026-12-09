@@ -152,7 +152,7 @@ export default function QuestionField({ question, answer, template, disabled, is
       </div>
 
       {issue && (
-        <div id={issueId} className={issue.startsWith("⚠") ? "warn" : "todo"} role="alert" aria-live="polite">
+        <div id={issueId} className={issue.startsWith("⚠") ? "warn" : "todo"} role="alert">
           {issue}
         </div>
       )}
