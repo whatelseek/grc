@@ -12,7 +12,8 @@ interface Props {
 export default function QuestionField({ question, answer, template, disabled, issue, onChange }: Props) {
   const options = question.option_list ? template.option_lists[question.option_list] ?? [] : [];
   const value = answer?.text ?? "";
-  const questionId = `q${question.code}`;
+  const questionId = `q${question.code}`; // anchor for issue links / scroll-margin-top
+  const fieldId = `${questionId}-field`;  // distinct id for the form control
   const issueId = issue ? `${questionId}-issue` : undefined;
 
   return (
@@ -30,10 +31,10 @@ export default function QuestionField({ question, answer, template, disabled, is
 
       <div className="question-input">
         {question.kind === "text" && (
-          <label htmlFor={questionId}>
+          <label htmlFor={fieldId}>
             <span className="sr-only">{question.text}</span>
             <input
-              id={questionId}
+              id={fieldId}
               type="text"
               value={value}
               disabled={disabled}
@@ -45,10 +46,10 @@ export default function QuestionField({ question, answer, template, disabled, is
         )}
 
         {question.kind === "textarea" && (
-          <label htmlFor={questionId}>
+          <label htmlFor={fieldId}>
             <span className="sr-only">{question.text}</span>
             <textarea
-              id={questionId}
+              id={fieldId}
               rows={3}
               value={value}
               disabled={disabled}
@@ -60,10 +61,10 @@ export default function QuestionField({ question, answer, template, disabled, is
         )}
 
         {question.kind === "select" && (
-          <label htmlFor={questionId}>
+          <label htmlFor={fieldId}>
             <span className="sr-only">{question.text}</span>
             <select
-              id={questionId}
+              id={fieldId}
               value={value}
               disabled={disabled}
               onChange={(e) => onChange({ text: e.target.value })}

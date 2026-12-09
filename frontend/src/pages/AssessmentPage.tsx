@@ -49,6 +49,7 @@ export default function AssessmentPage() {
 
   const pending = useRef<Map<string, AssessmentItem>>(new Map());
   const timer = useRef<number | null>(null);
+  const flushing = useRef(false);
 
   useEffect(() => {
     if (!assessmentId) return;
@@ -75,25 +76,36 @@ export default function AssessmentPage() {
   }, [assessmentId]);
 
   const flush = useCallback(async () => {
-    if (!assessmentId || pending.current.size === 0) return;
+    if (!assessmentId || pending.current.size === 0 || flushing.current) return;
+    flushing.current = true;
+    // Snapshot the batch to send; do NOT clear pending before awaiting
     const batch = [...pending.current.values()];
-    // Keep pending until PATCH succeeds; on failure re-merge so retry can resend
+    // Track which keys we are sending so we can selectively clear on success
+    const sentKeys = new Set(batch.map((item) => item.safeguard_id));
     setSaving("saving");
     try {
       const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}/items`, {
         items: batch.map(({ evidence: _evidence, ...rest }) => rest),
       });
-      // Only clear pending on success
-      pending.current = new Map();
+      // On success: remove a pending key only if its current value is still the
+      // same object we sent — keep any newer edit queued while the request was in flight.
+      for (const key of sentKeys) {
+        const sent = batch.find((i) => i.safeguard_id === key);
+        const current = pending.current.get(key);
+        if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
+          pending.current.delete(key);
+        }
+      }
       setAssessment(updated);
       setSaving("saved");
     } catch (err) {
       setSaving("error");
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
-      // Re-merge failed batch back into pending so edits aren't silently dropped
-      for (const item of batch) {
-        pending.current.set(item.safeguard_id, item);
-      }
+      // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
+      // so the failed values (and any newer edits) are already there; a blind re-set
+      // would reintroduce silent loss.
+    } finally {
+      flushing.current = false;
     }
   }, [assessmentId]);
 
