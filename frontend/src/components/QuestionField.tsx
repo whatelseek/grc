@@ -12,9 +12,12 @@ interface Props {
 export default function QuestionField({ question, answer, template, disabled, issue, onChange }: Props) {
   const options = question.option_list ? template.option_lists[question.option_list] ?? [] : [];
   const value = answer?.text ?? "";
+  const questionId = `q${question.code}`; // anchor for issue links / scroll-margin-top
+  const fieldId = `${questionId}-field`;  // distinct id for the form control
+  const issueId = issue ? `${questionId}-issue` : undefined;
 
   return (
-    <div className="question" id={`q${question.code}`}>
+    <div className="question" id={questionId}>
       <div className="question-head">
         <span className="code">{question.code}</span>
         <div>
@@ -28,42 +31,45 @@ export default function QuestionField({ question, answer, template, disabled, is
 
       <div className="question-input">
         {question.kind === "text" && (
-          <input
-            type="text"
-            value={value}
-            disabled={disabled}
-            onChange={(e) => onChange({ text: e.target.value })}
-          />
+          <label htmlFor={fieldId}>
+            <span className="sr-only">{question.text}</span>
+            <input
+              id={fieldId}
+              type="text"
+              value={value}
+              disabled={disabled}
+              onChange={(e) => onChange({ text: e.target.value })}
+              aria-describedby={issueId}
+              aria-invalid={issue !== null && issue.startsWith("⚠")}
+            />
+          </label>
         )}
 
         {question.kind === "textarea" && (
-          <textarea
-            rows={3}
-            value={value}
-            disabled={disabled}
-            onChange={(e) => onChange({ text: e.target.value })}
-          />
+          <label htmlFor={fieldId}>
+            <span className="sr-only">{question.text}</span>
+            <textarea
+              id={fieldId}
+              rows={3}
+              value={value}
+              disabled={disabled}
+              onChange={(e) => onChange({ text: e.target.value })}
+              aria-describedby={issueId}
+              aria-invalid={issue !== null && issue.startsWith("⚠")}
+            />
+          </label>
         )}
 
         {question.kind === "select" && (
-          <select value={value} disabled={disabled} onChange={(e) => onChange({ text: e.target.value })}>
-            <option value="">— выберите —</option>
-            {options.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {question.kind === "select_text" && (
-          <div className="stack">
+          <label htmlFor={fieldId}>
+            <span className="sr-only">{question.text}</span>
             <select
-              value={answer?.selections?.[0] ?? ""}
+              id={fieldId}
+              value={value}
               disabled={disabled}
-              onChange={(e) =>
-                onChange({ selections: e.target.value ? [e.target.value] : null, text: value })
-              }
+              onChange={(e) => onChange({ text: e.target.value })}
+              aria-describedby={issueId}
+              aria-invalid={issue !== null && issue.startsWith("⚠")}
             >
               <option value="">— выберите —</option>
               {options.map((option) => (
@@ -72,46 +78,84 @@ export default function QuestionField({ question, answer, template, disabled, is
                 </option>
               ))}
             </select>
-            <textarea
-              rows={2}
-              placeholder="Пояснение"
-              value={value}
-              disabled={disabled}
-              onChange={(e) => onChange({ text: e.target.value, selections: answer?.selections ?? null })}
-            />
-          </div>
+          </label>
         )}
 
-        {question.kind === "multiselect3" && (
+        {question.kind === "select_text" && (
           <div className="stack">
-            {[0, 1, 2].map((index) => (
+            <label htmlFor={`${questionId}-select`}>
+              <span className="sr-only">{question.text} (выбор)</span>
               <select
-                key={index}
-                value={answer?.selections?.[index] ?? ""}
+                id={`${questionId}-select`}
+                value={answer?.selections?.[0] ?? ""}
                 disabled={disabled}
-                onChange={(e) => {
-                  const next = [...(answer?.selections ?? [])];
-                  next[index] = e.target.value;
-                  const cleaned = next.filter(Boolean);
-                  onChange({
-                    selections: cleaned.length ? cleaned : null,
-                    text: cleaned.join(", ") || null,
-                  });
-                }}
+                onChange={(e) =>
+                  onChange({ selections: e.target.value ? [e.target.value] : null, text: value })
+                }
+                aria-describedby={issueId}
               >
-                <option value="">{index === 0 ? "— основная область —" : "— ещё область —"}</option>
+                <option value="">— выберите —</option>
                 {options.map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
                 ))}
               </select>
+            </label>
+            <label htmlFor={`${questionId}-textarea`}>
+              <span className="sr-only">Пояснение</span>
+              <textarea
+                id={`${questionId}-textarea`}
+                rows={2}
+                placeholder="Пояснение"
+                value={value}
+                disabled={disabled}
+                onChange={(e) => onChange({ text: e.target.value, selections: answer?.selections ?? null })}
+                aria-describedby={issueId}
+              />
+            </label>
+          </div>
+        )}
+
+        {question.kind === "multiselect3" && (
+          <div className="stack" role="group" aria-labelledby={`${questionId}-label`}>
+            <span id={`${questionId}-label`} className="sr-only">{question.text}</span>
+            {[0, 1, 2].map((index) => (
+              <label key={index} htmlFor={`${questionId}-select-${index}`}>
+                <span className="sr-only">{index === 0 ? "Основная область" : "Дополнительная область"}</span>
+                <select
+                  id={`${questionId}-select-${index}`}
+                  value={answer?.selections?.[index] ?? ""}
+                  disabled={disabled}
+                  onChange={(e) => {
+                    const next = [...(answer?.selections ?? [])];
+                    next[index] = e.target.value;
+                    const cleaned = next.filter(Boolean);
+                    onChange({
+                      selections: cleaned.length ? cleaned : null,
+                      text: cleaned.join(", ") || null,
+                    });
+                  }}
+                  aria-describedby={issueId}
+                >
+                  <option value="">{index === 0 ? "— основная область —" : "— ещё область —"}</option>
+                  {options.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
             ))}
           </div>
         )}
       </div>
 
-      {issue && <div className={issue.startsWith("⚠") ? "warn" : "todo"}>{issue}</div>}
+      {issue && (
+        <div id={issueId} className={issue.startsWith("⚠") ? "warn" : "todo"} role="alert" aria-live="polite">
+          {issue}
+        </div>
+      )}
     </div>
   );
 }

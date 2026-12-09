@@ -11,6 +11,16 @@ import type { Answer, Issue, SurveyDetail, Template } from "../lib/types";
 
 const AUTOSAVE_DELAY_MS = 700;
 
+function confirmAction(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (window.confirm(message)) {
+      resolve(true);
+    } else {
+      resolve(false);
+    }
+  });
+}
+
 export default function SurveyPage() {
   const { surveyId } = useParams<{ surveyId: string }>();
   const { user } = useAuth();
@@ -23,6 +33,7 @@ export default function SurveyPage() {
 
   const pending = useRef<Map<number, Answer>>(new Map());
   const timer = useRef<number | null>(null);
+  const flushing = useRef(false);
 
   useEffect(() => {
     if (!surveyId) return;
@@ -36,19 +47,36 @@ export default function SurveyPage() {
   }, [surveyId]);
 
   const flush = useCallback(async () => {
-    if (!surveyId || pending.current.size === 0) return;
+    if (!surveyId || pending.current.size === 0 || flushing.current) return;
+    flushing.current = true;
+    // Snapshot the batch to send; do NOT clear pending before awaiting
     const batch = [...pending.current.values()];
-    pending.current = new Map();
+    // Track which keys we are sending so we can selectively clear on success
+    const sentKeys = new Set(batch.map((ans) => ans.question_code));
     setSaving("saving");
     try {
       const updated = await api.patch<SurveyDetail>(`/surveys/${surveyId}/answers`, {
         answers: batch,
       });
+      // On success: remove a pending key only if its current value is still the
+      // same object we sent — keep any newer edit queued while the request was in flight.
+      for (const key of sentKeys) {
+        const sent = batch.find((a) => a.question_code === key);
+        const current = pending.current.get(key);
+        if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
+          pending.current.delete(key);
+        }
+      }
       setSurvey(updated);
       setSaving("saved");
     } catch (err) {
       setSaving("error");
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
+      // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
+      // so the failed values (and any newer edits) are already there; a blind re-set
+      // would reintroduce silent loss.
+    } finally {
+      flushing.current = false;
     }
   }, [surveyId]);
 
@@ -94,6 +122,15 @@ export default function SurveyPage() {
 
   async function act(action: "submit" | "reopen" | "review") {
     if (!surveyId) return;
+    // Confirm one-way actions
+    let confirmed = true;
+    if (action === "submit") {
+      confirmed = await confirmAction("Отправить опрос на рассмотрение? После отправки изменить ответы нельзя без возврата в работу.");
+    } else if (action === "review") {
+      confirmed = await confirmAction("Принять опрос? Это действие нельзя отменить.");
+    }
+    if (!confirmed) return;
+
     await flush();
     setError(null);
     try {
@@ -112,6 +149,8 @@ export default function SurveyPage() {
     questionsByPart.set(question.part, [...(questionsByPart.get(question.part) ?? []), question]);
   }
 
+  const saveStatusText = saving === "saving" ? "Сохранение…" : saving === "saved" ? "Сохранено" : saving === "error" ? "Ошибка сохранения" : "";
+
   return (
     <div className="page survey">
       <div className="survey-main">
@@ -128,10 +167,8 @@ export default function SurveyPage() {
             </p>
           </div>
           <div className="actions">
-            <span className={`save save-${saving}`}>
-              {saving === "saving" && "Сохранение…"}
-              {saving === "saved" && "Сохранено"}
-              {saving === "error" && "Ошибка сохранения"}
+            <span className={`save save-${saving}`} aria-live="polite" aria-atomic="true">
+              {saveStatusText}
             </span>
             {survey.status === "draft" && !readOnly && (
               <button type="button" onClick={() => act("submit")}>

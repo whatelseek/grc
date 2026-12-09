@@ -24,6 +24,16 @@ import type {
 const AUTOSAVE_DELAY_MS = 700;
 type StatusFilter = "all" | ImplementationStatus | "open";
 
+function confirmAction(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (window.confirm(message)) {
+      resolve(true);
+    } else {
+      resolve(false);
+    }
+  });
+}
+
 export default function AssessmentPage() {
   const { assessmentId } = useParams<{ assessmentId: string }>();
   const { user } = useAuth();
@@ -39,6 +49,7 @@ export default function AssessmentPage() {
 
   const pending = useRef<Map<string, AssessmentItem>>(new Map());
   const timer = useRef<number | null>(null);
+  const flushing = useRef(false);
 
   useEffect(() => {
     if (!assessmentId) return;
@@ -65,19 +76,36 @@ export default function AssessmentPage() {
   }, [assessmentId]);
 
   const flush = useCallback(async () => {
-    if (!assessmentId || pending.current.size === 0) return;
+    if (!assessmentId || pending.current.size === 0 || flushing.current) return;
+    flushing.current = true;
+    // Snapshot the batch to send; do NOT clear pending before awaiting
     const batch = [...pending.current.values()];
-    pending.current = new Map();
+    // Track which keys we are sending so we can selectively clear on success
+    const sentKeys = new Set(batch.map((item) => item.safeguard_id));
     setSaving("saving");
     try {
       const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}/items`, {
         items: batch.map(({ evidence: _evidence, ...rest }) => rest),
       });
+      // On success: remove a pending key only if its current value is still the
+      // same object we sent — keep any newer edit queued while the request was in flight.
+      for (const key of sentKeys) {
+        const sent = batch.find((i) => i.safeguard_id === key);
+        const current = pending.current.get(key);
+        if (current === sent || (current && sent && JSON.stringify(current) === JSON.stringify(sent))) {
+          pending.current.delete(key);
+        }
+      }
       setAssessment(updated);
       setSaving("saved");
     } catch (err) {
       setSaving("error");
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
+      // On failure: do NOT re-merge the batch over pending. Pending was never cleared,
+      // so the failed values (and any newer edits) are already there; a blind re-set
+      // would reintroduce silent loss.
+    } finally {
+      flushing.current = false;
     }
   }, [assessmentId]);
 
@@ -126,6 +154,12 @@ export default function AssessmentPage() {
 
   async function setTarget(targetIg: number) {
     if (!assessmentId) return;
+    // Confirm target-IG change as it rescopes the denominator
+    const confirmed = await confirmAction(
+      `Изменить целевую группу на IG${targetIg}? Это изменит набор мер в объёме оценки и может сбросить прогресс по мерам, вышедшим за новый объём.`,
+    );
+    if (!confirmed) return;
+
     await flush();
     const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}`, {
       target_ig: targetIg,
@@ -135,6 +169,11 @@ export default function AssessmentPage() {
 
   async function setStatus(status: "in_progress" | "completed") {
     if (!assessmentId) return;
+    // Confirm completion as it's a one-way door
+    if (status === "completed") {
+      const confirmed = await confirmAction("Завершить оценку? Это действие нельзя отменить без возврата в работу.");
+      if (!confirmed) return;
+    }
     await flush();
     const updated = await api.patch<AssessmentDetail>(`/assessments/${assessmentId}`, { status });
     setAssessment(updated);
@@ -164,6 +203,8 @@ export default function AssessmentPage() {
     return status === statusFilter;
   };
 
+  const saveStatusText = saving === "saving" ? "Сохранение…" : saving === "saved" ? "Сохранено" : saving === "error" ? "Ошибка сохранения" : "";
+
   return (
     <div className="page">
       <div className="breadcrumbs">
@@ -180,10 +221,8 @@ export default function AssessmentPage() {
           </p>
         </div>
         <div className="actions">
-          <span className={`save save-${saving}`}>
-            {saving === "saving" && "Сохранение…"}
-            {saving === "saved" && "Сохранено"}
-            {saving === "error" && "Ошибка сохранения"}
+          <span className={`save save-${saving}`} aria-live="polite" aria-atomic="true">
+            {saveStatusText}
           </span>
           <Link className="button-link" to={`/assessments/${assessment.id}/remediation`}>
             План устранения
@@ -243,6 +282,7 @@ export default function AssessmentPage() {
             value={target}
             disabled={readOnly}
             onChange={(e) => setTarget(Number(e.target.value))}
+            aria-label="Целевая группа внедрения"
           >
             {framework.implementation_groups.map((group) => (
               <option key={group.level} value={group.level}>
