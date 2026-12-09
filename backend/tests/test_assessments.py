@@ -426,3 +426,138 @@ def test_completed_assessment_returns_409_on_item_save(
         headers=headers,
     )
     assert blocked.status_code == 409
+
+
+def test_completed_assessment_returns_409_on_update(
+    client, make_user, make_client_org, auth
+):
+    """Completed audits return 409 when attempting to update assessment metadata."""
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Complete the assessment
+    done = client.patch(
+        f"/api/assessments/{assessment['id']}", json={"status": "completed"}, headers=headers
+    ).json()
+    assert done["completed_at"] is not None
+
+    # Attempt to update assessment should return 409
+    blocked = client.patch(
+        f"/api/assessments/{assessment['id']}",
+        json={"name": "New Name"},
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+
+
+def test_completed_assessment_returns_409_on_delete(
+    client, make_user, make_client_org, auth
+):
+    """Completed audits return 409 when attempting to delete."""
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Complete the assessment
+    done = client.patch(
+        f"/api/assessments/{assessment['id']}", json={"status": "completed"}, headers=headers
+    ).json()
+    assert done["completed_at"] is not None
+
+    # Attempt to delete should return 409
+    blocked = client.delete(
+        f"/api/assessments/{assessment['id']}",
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+
+
+def test_respondents_cannot_upload_evidence(
+    client, make_user, make_client_org, auth, tmp_path, monkeypatch
+):
+    """Respondents must not be able to upload evidence."""
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
+
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    respondent, _ = make_user(Role.respondent, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Consultant can upload evidence
+    upload = client.post(
+        f"/api/assessments/{assessment['id']}/items/1.1/evidence",
+        files={"file": ("test.txt", io.BytesIO(b"test"), "text/plain")},
+        headers=headers,
+    )
+    assert upload.status_code == 201
+
+    # Respondent cannot upload evidence
+    upload = client.post(
+        f"/api/assessments/{assessment['id']}/items/1.1/evidence",
+        files={"file": ("test2.txt", io.BytesIO(b"test2"), "text/plain")},
+        headers=auth(respondent),
+    )
+    assert upload.status_code == 403
+    get_settings.cache_clear()
+
+
+def test_respondents_cannot_delete_evidence(
+    client, make_user, make_client_org, auth, tmp_path, monkeypatch
+):
+    """Respondents must not be able to delete evidence."""
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
+
+    org = make_client_org()
+    consultant, _ = make_user(Role.consultant, clients=[org])
+    respondent, _ = make_user(Role.respondent, clients=[org])
+    headers = auth(consultant)
+    assessment = _assessment(client, headers, org)
+
+    # Consultant uploads evidence
+    upload = client.post(
+        f"/api/assessments/{assessment['id']}/items/1.1/evidence",
+        files={"file": ("test.txt", io.BytesIO(b"test"), "text/plain")},
+        headers=headers,
+    )
+    assert upload.status_code == 201
+    record = upload.json()
+
+    # Respondent cannot delete evidence
+    resp = client.delete(f"/api/evidence/{record['id']}", headers=auth(respondent))
+    assert resp.status_code == 403
+    get_settings.cache_clear()
+
+
+def test_cross_tenant_evidence_operations_return_403(
+    client, make_user, make_client_org, auth, tmp_path, monkeypatch
+):
+    """Cross-tenant evidence operations return 403."""
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
+
+    mine, theirs = make_client_org("Мой"), make_client_org("Чужой")
+    consultant, _ = make_user(Role.consultant, clients=[mine])
+    admin, _ = make_user(Role.admin)
+    headers = auth(consultant)
+    their_assessment = _assessment(client, auth(admin), theirs)
+
+    # Consultant cannot upload evidence to other client's assessment
+    upload = client.post(
+        f"/api/assessments/{their_assessment['id']}/items/1.1/evidence",
+        files={"file": ("test.txt", io.BytesIO(b"test"), "text/plain")},
+        headers=headers,
+    )
+    assert upload.status_code == 403
+    get_settings.cache_clear()

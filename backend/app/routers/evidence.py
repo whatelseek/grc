@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import evidence as storage
 from app.db import get_db
-from app.deps import current_user, get_client_for_user
+from app.deps import current_user, get_client_for_user, require_editor
 from app import catalogue as catalogue_store
 from app.models import Assessment, AssessmentItem, AssessmentStatus, Evidence, User
 from app.schemas import EvidenceOut
@@ -45,7 +45,7 @@ def upload_evidence(
     assessment_id: uuid.UUID,
     safeguard_id: str,
     file: UploadFile = File(...),
-    user: User = Depends(current_user),
+    user: User = Depends(require_editor),
     db: Session = Depends(get_db),
 ) -> EvidenceOut:
     item = _item_for_user(db, user, assessment_id, safeguard_id)
@@ -85,7 +85,7 @@ def download_evidence(
 
 @router.delete("/evidence/{evidence_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_evidence(
-    evidence_id: uuid.UUID, user: User = Depends(current_user), db: Session = Depends(get_db)
+    evidence_id: uuid.UUID, user: User = Depends(require_editor), db: Session = Depends(get_db)
 ) -> None:
     record = _evidence_for_user(db, user, evidence_id)
     stored_name = record.stored_name

@@ -218,6 +218,8 @@ def update_assessment(
     db: Session = Depends(get_db),
 ) -> AssessmentDetail:
     assessment = _get_for_user(db, user, assessment_id)
+    if assessment.status is AssessmentStatus.completed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Оценка завершена и закрыта для правок")
     fields = payload.model_dump(exclude_unset=True)
     for field, value in fields.items():
         if value is not None:
@@ -292,7 +294,10 @@ def save_items(
 def delete_assessment(
     assessment_id: uuid.UUID, user: User = Depends(require_editor), db: Session = Depends(get_db)
 ) -> None:
-    db.delete(_get_for_user(db, user, assessment_id))
+    assessment = _get_for_user(db, user, assessment_id)
+    if assessment.status is AssessmentStatus.completed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Завершённую оценку удалить нельзя")
+    db.delete(assessment)
     db.commit()
 
 
