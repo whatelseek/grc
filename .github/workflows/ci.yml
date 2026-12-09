@@ -68,7 +68,7 @@ jobs:
           if-no-files-found: warn
 
   frontend:
-    name: Frontend typecheck and build
+    name: Frontend typecheck, test and build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -87,6 +87,19 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Unit tests
+        run: |
+          mkdir -p ../artifacts
+          npm test -- --reporter=default --reporter=junit --outputFile=../artifacts/frontend-junit.xml
+
+      - name: Upload frontend test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-junit
+          path: artifacts/frontend-junit.xml
+          if-no-files-found: warn
 
       - name: Build
         run: npm run build
