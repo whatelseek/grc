@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import DamageMatrix from "../components/DamageMatrix";
 import QuestionField from "../components/QuestionField";
@@ -7,20 +7,37 @@ import ResultPanel from "../components/ResultPanel";
 import { api, getToken } from "../lib/api";
 import { canEdit, useAuth } from "../lib/auth";
 import { confirmAction } from "../lib/confirm";
-import { STATUS_LABELS } from "../lib/format";
-import type { Answer, Issue, SurveyDetail, Template } from "../lib/types";
+import type { Answer, Issue, SurveyDetail, Template, User } from "../lib/types";
 
 const AUTOSAVE_DELAY_MS = 700;
+
+const STATUS_STEPS = ["draft", "submitted", "reviewed"] as const;
+const STATUS_STEP_LABELS: Record<(typeof STATUS_STEPS)[number], string> = {
+  draft: "Черновик",
+  submitted: "Отправлен",
+  reviewed: "Проверен",
+};
+
+function filled(answer: Answer | undefined): boolean {
+  if (!answer) return false;
+  if (answer.level) return true;
+  if (answer.selections?.length) return true;
+  return Boolean((answer.text ?? "").trim());
+}
 
 export default function SurveyPage() {
   const { surveyId } = useParams<{ surveyId: string }>();
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [template, setTemplate] = useState<Template | null>(null);
   const [survey, setSurvey] = useState<SurveyDetail | null>(null);
   const [answers, setAnswers] = useState<Map<number, Answer>>(new Map());
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [assigneeName, setAssigneeName] = useState<string | null>(null);
 
   const pending = useRef<Map<number, Answer>>(new Map());
   const timer = useRef<number | null>(null);
@@ -157,6 +174,64 @@ export default function SurveyPage() {
     return map;
   }, [survey]);
 
+  const codePart = useMemo(() => {
+    const map = new Map<number, number>();
+    if (!template) return map;
+    for (const question of template.questions) map.set(question.code, question.part);
+    for (const matrix of template.matrices) {
+      for (const row of matrix.rows) map.set(row.code, matrix.part);
+    }
+    return map;
+  }, [template]);
+
+  useEffect(() => {
+    if (!template) return;
+    const raw = Number(searchParams.get("part"));
+    if (template.parts.some((part) => part.number === raw)) return;
+    const next = new URLSearchParams(searchParams);
+    next.set("part", "1");
+    setSearchParams(next, { replace: true });
+  }, [template, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const match = /^#q(\d+)$/.exec(location.hash);
+    if (!match || !template) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(`q${match[1]}`);
+      if (!target) return;
+      target.scrollIntoView({ block: "start" });
+      const focusable = target.querySelector<HTMLElement>("input, select, textarea");
+      focusable?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.hash, location.search, template]);
+
+  useEffect(() => {
+    if (!survey) return;
+    if (!survey.assignee_id) {
+      setAssigneeName(null);
+      return;
+    }
+    if (user && survey.assignee_id === user.id) {
+      setAssigneeName(user.full_name);
+      return;
+    }
+    if (!canEdit(user)) return;
+    let cancelled = false;
+    api
+      .get<User[]>("/users")
+      .then((users) => {
+        if (cancelled) return;
+        setAssigneeName(users.find((item) => item.id === survey.assignee_id)?.full_name ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setAssigneeName(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [survey, user]);
+
   async function act(action: "submit" | "reopen" | "review") {
     if (!surveyId) return;
     // Confirm one-way actions
@@ -204,31 +279,67 @@ export default function SurveyPage() {
   if (error && !survey) return <div className="page error">{error}</div>;
   if (!template || !survey) return <div className="page">Загрузка…</div>;
 
+  const sheet = template;
   const readOnly = survey.status === "reviewed" || (survey.status === "submitted" && !canEdit(user));
+  const requestedPart = Number(searchParams.get("part"));
+  const activePart = template.parts.some((part) => part.number === requestedPart) ? requestedPart : 1;
   const questionsByPart = new Map<number, typeof template.questions>();
   for (const question of template.questions) {
     questionsByPart.set(question.part, [...(questionsByPart.get(question.part) ?? []), question]);
   }
 
+  function partProgress(partNumber: number) {
+    const questions = (questionsByPart.get(partNumber) ?? []).filter((question) => question.required);
+    const rows = sheet.matrices
+      .filter((matrix) => matrix.part === partNumber)
+      .flatMap((matrix) => matrix.rows);
+    const required = [...questions.map((question) => question.code), ...rows.map((row) => row.code)];
+    const done = required.filter((code) => filled(answers.get(code))).length;
+    const warning = required.some((code) => issues.get(code)?.severity === "warning")
+      || (questionsByPart.get(partNumber) ?? []).some((question) => issues.get(question.code)?.severity === "warning");
+    return { done, total: required.length, warning };
+  }
+
+  function selectPart(partNumber: number) {
+    const next = new URLSearchParams(searchParams);
+    next.set("part", String(partNumber));
+    navigate({ pathname: location.pathname, search: `?${next.toString()}`, hash: "" });
+  }
+
   const saveStatusText = saving === "saving" ? "Сохранение…" : saving === "saved" ? "Сохранено" : saving === "error" ? "Ошибка сохранения" : "";
+  const statusIndex = STATUS_STEPS.indexOf(survey.status);
+  const activeQuestions = questionsByPart.get(activePart) ?? [];
+  const activeMatrices = template.matrices.filter((matrix) => matrix.part === activePart);
+  const activePartMeta = template.parts.find((part) => part.number === activePart);
 
   return (
     <div className="page survey">
       <div className="survey-main">
-        <div className="breadcrumbs">
-          <Link to="/clients">Клиенты</Link> /{" "}
-          <Link to={`/clients/${survey.client_id}`}>{survey.client_name}</Link> / {survey.system_name}
-        </div>
-
         <header className="survey-head">
           <div>
-            <h1>{survey.system_name}</h1>
+            <h1>
+              <Link to={`/clients/${survey.client_id}`}>{survey.client_name}</Link>
+              <span aria-hidden="true"> › </span>
+              {survey.system_name}
+            </h1>
             <p className="muted">
-              {template.title} · статус: {STATUS_LABELS[survey.status]}
+              Шаблон {survey.template_version}
+              {" · "}
+              {assigneeName ?? (survey.assignee_id ? "исполнитель назначен" : "исполнитель не назначен")}
             </p>
+            <ol className="status-chain" aria-label="Статус опросника">
+              {STATUS_STEPS.map((step, index) => {
+                const state = index < statusIndex ? "done" : index === statusIndex ? "current" : "todo";
+                return (
+                  <li key={step} className={state} aria-current={state === "current" ? "step" : undefined}>
+                    {STATUS_STEP_LABELS[step]}
+                  </li>
+                );
+              })}
+            </ol>
           </div>
           <div className="actions">
-            <span className={`save save-${saving}`} aria-live="polite" aria-atomic="true">
+            <span className={`save save-${saving}`} role="status" aria-live="polite" aria-atomic="true">
               {saveStatusText}
             </span>
             {survey.status === "draft" && !readOnly && (
@@ -251,8 +362,33 @@ export default function SurveyPage() {
 
         {error && <div className="error">{error}</div>}
 
+        <nav className="part-stepper" aria-label="Части опросника">
+          {template.parts.map((part) => {
+            const progress = partProgress(part.number);
+            const active = part.number === activePart;
+            return (
+              <button
+                key={part.number}
+                type="button"
+                className={active ? "part-step active" : "part-step"}
+                aria-current={active ? "step" : undefined}
+                onClick={() => selectPart(part.number)}
+              >
+                <span className="part-step-title">
+                  Часть {part.number}
+                  {part.number === 6 && <span className="part-role"> · ИТ-владелец</span>}
+                  {progress.warning && <span className="warn-dot" title="Есть замечания" />}
+                </span>
+                <span className="part-step-count">
+                  {progress.total > 0 ? `${progress.done}/${progress.total}` : "необязательно"}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
         <div className="card">
-          <button type="button" className="link" onClick={() => setShowInstructions((o) => !o)}>
+          <button type="button" className="link" onClick={() => setShowInstructions((open) => !open)}>
             {showInstructions ? "Скрыть инструкцию" : "Инструкция по заполнению"}
           </button>
           {showInstructions && (
@@ -266,41 +402,40 @@ export default function SurveyPage() {
           )}
         </div>
 
-        {template.parts.map((part) => (
-          <section key={part.number} className="part">
-            <h2>{part.title}</h2>
+        <section className="part">
+          <h2>
+            {activePartMeta?.title}
+            {activePart === 6 && <span className="part-role"> · ИТ-владелец</span>}
+          </h2>
 
-            {(questionsByPart.get(part.number) ?? []).map((question) => (
-              <div className="card" key={question.code}>
-                <QuestionField
-                  question={question}
-                  answer={answers.get(question.code)}
-                  template={template}
-                  disabled={readOnly}
-                  issue={issues.get(question.code)?.message ?? null}
-                  onChange={(patch) => queue(question.code, patch)}
-                />
-              </div>
-            ))}
+          {activeQuestions.map((question) => (
+            <div className="card" key={question.code}>
+              <QuestionField
+                question={question}
+                answer={answers.get(question.code)}
+                template={template}
+                disabled={readOnly}
+                issue={issues.get(question.code) ?? null}
+                onChange={(patch) => queue(question.code, patch)}
+              />
+            </div>
+          ))}
 
-            {template.matrices
-              .filter((matrix) => matrix.part === part.number)
-              .map((matrix) => (
-                <DamageMatrix
-                  key={`${matrix.part}-${matrix.damage_type}`}
-                  matrix={matrix}
-                  levels={template.levels}
-                  answers={answers}
-                  issues={issues}
-                  disabled={readOnly}
-                  onChange={(code, level) => queue(code, { level })}
-                />
-              ))}
-          </section>
-        ))}
+          {activeMatrices.map((matrix) => (
+            <DamageMatrix
+              key={`${matrix.part}-${matrix.damage_type}`}
+              matrix={matrix}
+              levels={template.levels}
+              answers={answers}
+              issues={issues}
+              disabled={readOnly}
+              onChange={(code, level) => queue(code, { level })}
+            />
+          ))}
+        </section>
       </div>
 
-      <ResultPanel result={survey.result} />
+      <ResultPanel result={survey.result} template={template} answers={answers} codePart={codePart} />
     </div>
   );
 }
