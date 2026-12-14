@@ -126,6 +126,8 @@ describe("BIA worksheet redesign", () => {
     expect(screen.getByText("80%")).toBeInTheDocument();
     expect(screen.getByText(/Отставание/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "1 сут" })).toHaveAttribute("href", "/surveys/s1?part=6#q79");
+    expect(screen.getByRole("link", { name: "Ввести RTO" })).toHaveAttribute("href", "/surveys/s1?part=5#q77");
+    expect(screen.getByRole("button", { name: /Текущие RTO \/ RPO/ })).toBeInTheDocument();
 
     await userEvents.click(screen.getByRole("button", { name: /Часть 6/ }));
     expect(await screen.findByRole("combobox", { name: /Как быстро/ })).toBeInTheDocument();

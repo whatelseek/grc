@@ -122,11 +122,21 @@ export default function DashboardPage() {
                   {criticality(row.overall_criticality)}
                 </span>
               </td>
-              <td>{hours(row.mtpd_hours)}</td>
-              <td>{hours(row.rto_hours)}</td>
-              <td>{hours(row.rpo_hours)}</td>
-              <td className="small">{row.current_rto || "—"}</td>
-              <td className="small">{row.current_rpo || "—"}</td>
+              <td>
+                <Link to={`/surveys/${row.survey_id}?part=5#q76`}>{hours(row.mtpd_hours)}</Link>
+              </td>
+              <td>
+                <Link to={`/surveys/${row.survey_id}?part=5#q77`}>{hours(row.rto_hours)}</Link>
+              </td>
+              <td>
+                <Link to={`/surveys/${row.survey_id}?part=5#q78`}>{hours(row.rpo_hours)}</Link>
+              </td>
+              <td className="small">
+                <Link to={`/surveys/${row.survey_id}?part=6#q79`}>{row.current_rto || "—"}</Link>
+              </td>
+              <td className="small">
+                <Link to={`/surveys/${row.survey_id}?part=6#q80`}>{row.current_rpo || "—"}</Link>
+              </td>
               <td className="small">{dateTime(row.updated_at)}</td>
             </tr>
           ))}

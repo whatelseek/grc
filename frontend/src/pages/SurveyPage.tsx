@@ -11,6 +11,15 @@ import type { Answer, Issue, SurveyDetail, Template, User } from "../lib/types";
 
 const AUTOSAVE_DELAY_MS = 700;
 
+const PART_SUBJECT: Record<number, string> = {
+  1: "Система",
+  2: "Последствия",
+  3: "Простой",
+  4: "Потеря данных",
+  5: "RTO / RPO",
+  6: "Текущие RTO / RPO",
+};
+
 const STATUS_STEPS = ["draft", "submitted", "reviewed"] as const;
 const STATUS_STEP_LABELS: Record<(typeof STATUS_STEPS)[number], string> = {
   draft: "Черновик",
@@ -376,9 +385,9 @@ export default function SurveyPage() {
               >
                 <span className="part-step-title">
                   Часть {part.number}
-                  {part.number === 6 && <span className="part-role"> · ИТ-владелец</span>}
                   {progress.warning && <span className="warn-dot" title="Есть замечания" />}
                 </span>
+                <span className="part-step-subject">{PART_SUBJECT[part.number] ?? part.title}</span>
                 <span className="part-step-count">
                   {progress.total > 0 ? `${progress.done}/${progress.total}` : "необязательно"}
                 </span>
@@ -407,6 +416,12 @@ export default function SurveyPage() {
             {activePartMeta?.title}
             {activePart === 6 && <span className="part-role"> · ИТ-владелец</span>}
           </h2>
+          {activePart === 5 && (
+            <p className="muted">Здесь вводятся MTPD, RTO и RPO. Выберите срок в списке у каждого пункта.</p>
+          )}
+          {activePart === 6 && (
+            <p className="muted">Здесь вводятся текущие RTO и RPO: как система восстанавливается сейчас.</p>
+          )}
 
           {activeQuestions.map((question) => (
             <div className="card" key={question.code}>
