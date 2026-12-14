@@ -668,6 +668,10 @@ label {
   color: var(--burgundy);
 }
 
+.part {
+  scroll-margin-top: 160px;
+}
+
 .part > h2 {
   margin: 22px 0 10px;
   padding-bottom: 6px;
