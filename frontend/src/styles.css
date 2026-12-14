@@ -768,6 +768,24 @@ label {
   gap: 4px;
 }
 
+.part-step-subject {
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.metric-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 7px;
+  border-radius: var(--radius);
+  background: var(--navy);
+  color: var(--on-fill);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  vertical-align: 1px;
+}
+
 .part-role {
   font-weight: 400;
   color: var(--grey-500);
@@ -786,9 +804,9 @@ label {
   background: var(--terracotta);
 }
 
-/* Clear the sticky topbar (56px) and the part stepper. */
+/* Clear the sticky topbar (56px) and the two-line part stepper. */
 .question, .pick-grid tbody tr {
-  scroll-margin-top: 126px;
+  scroll-margin-top: 160px;
 }
 
 .question-head {
@@ -852,7 +870,7 @@ label {
 
 .pick-grid thead th {
   position: sticky;
-  top: 118px;
+  top: 148px;
   z-index: 4;
   background: var(--panel);
 }

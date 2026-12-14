@@ -1,5 +1,14 @@
 import type { Answer, Issue, TemplateQuestion, Template } from "../lib/types";
 
+/** These four questions are the RTO/RPO inputs. The long prompt stays; the name is what an admin scans for. */
+const RECOVERY_LABEL: Record<number, string> = {
+  76: "MTPD",
+  77: "RTO",
+  78: "RPO",
+  79: "Текущий RTO",
+  80: "Текущий RPO",
+};
+
 interface Props {
   question: TemplateQuestion;
   answer: Answer | undefined;
@@ -17,6 +26,8 @@ export default function QuestionField({ question, answer, template, disabled, is
   const issueId = issue ? `${questionId}-issue` : undefined;
   const invalid = issue != null;
   const issueClass = issue?.severity === "warning" ? "warn" : "todo";
+  const metric = RECOVERY_LABEL[question.code];
+  const accessibleName = metric ? `${metric}. ${question.text}` : question.text;
 
   return (
     <div className="question" id={questionId}>
@@ -24,6 +35,7 @@ export default function QuestionField({ question, answer, template, disabled, is
         <span className="code">{question.code}</span>
         <div>
           <div className="question-text">
+            {metric && <span className="metric-tag">{metric}</span>}
             {question.text}
             {!question.required && <span className="muted"> · необязательно</span>}
           </div>
@@ -34,7 +46,7 @@ export default function QuestionField({ question, answer, template, disabled, is
       <div className="question-input">
         {question.kind === "text" && (
           <label htmlFor={fieldId}>
-            <span className="sr-only">{question.text}</span>
+            <span className="sr-only">{accessibleName}</span>
             <input
               id={fieldId}
               type="text"
@@ -49,7 +61,7 @@ export default function QuestionField({ question, answer, template, disabled, is
 
         {question.kind === "textarea" && (
           <label htmlFor={fieldId}>
-            <span className="sr-only">{question.text}</span>
+            <span className="sr-only">{accessibleName}</span>
             <textarea
               id={fieldId}
               rows={3}
@@ -64,7 +76,7 @@ export default function QuestionField({ question, answer, template, disabled, is
 
         {question.kind === "select" && (
           <label htmlFor={fieldId}>
-            <span className="sr-only">{question.text}</span>
+            <span className="sr-only">{accessibleName}</span>
             <select
               id={fieldId}
               value={value}
@@ -86,7 +98,7 @@ export default function QuestionField({ question, answer, template, disabled, is
         {question.kind === "select_text" && (
           <div className="stack">
             <label htmlFor={`${questionId}-select`}>
-              <span className="sr-only">{question.text} (выбор)</span>
+              <span className="sr-only">{accessibleName} (выбор)</span>
               <select
                 id={`${questionId}-select`}
                 value={answer?.selections?.[0] ?? ""}
@@ -123,7 +135,7 @@ export default function QuestionField({ question, answer, template, disabled, is
 
         {question.kind === "multiselect3" && (
           <div className="stack" role="group" aria-labelledby={`${questionId}-label`}>
-            <span id={`${questionId}-label`} className="sr-only">{question.text}</span>
+            <span id={`${questionId}-label`} className="sr-only">{accessibleName}</span>
             {[0, 1, 2].map((index) => (
               <label key={index} htmlFor={`${questionId}-select-${index}`}>
                 <span className="sr-only">{index === 0 ? "Основная область" : "Дополнительная область"}</span>

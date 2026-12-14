@@ -76,21 +76,25 @@ export default function ResultPanel({ result, template, answers, codePart }: Pro
             <dt>MTPD</dt>
             <dd>{hours(result.mtpd_hours, result.mtpd_beyond_scale)}</dd>
             <dd className="trace">
-              <Link to="?part=3">из части 3</Link>
+              <Link to="?part=5#q76">Ввести MTPD</Link>
             </dd>
           </div>
           <div>
             <dt>RTO расчётный</dt>
             <dd>{hours(result.rto_hours)}</dd>
             <dd className="trace">
-              сверка с <Link to="?part=6#q79">вопросом 79</Link>
+              <Link to="?part=5#q77">Ввести RTO</Link>
+              {" · "}
+              <Link to="?part=6#q79">текущий RTO</Link>
             </dd>
           </div>
           <div>
             <dt>RPO расчётный</dt>
             <dd>{hours(result.rpo_hours)}</dd>
             <dd className="trace">
-              сверка с <Link to="?part=6#q80">вопросом 80</Link>
+              <Link to="?part=5#q78">Ввести RPO</Link>
+              {" · "}
+              <Link to="?part=6#q80">текущий RPO</Link>
             </dd>
           </div>
         </dl>
