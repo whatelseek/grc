@@ -1,11 +1,11 @@
-import type { Answer, TemplateQuestion, Template } from "../lib/types";
+import type { Answer, Issue, TemplateQuestion, Template } from "../lib/types";
 
 interface Props {
   question: TemplateQuestion;
   answer: Answer | undefined;
   template: Template;
   disabled: boolean;
-  issue: string | null;
+  issue: Issue | null;
   onChange: (patch: Partial<Answer>) => void;
 }
 
@@ -15,6 +15,8 @@ export default function QuestionField({ question, answer, template, disabled, is
   const questionId = `q${question.code}`; // anchor for issue links / scroll-margin-top
   const fieldId = `${questionId}-field`;  // distinct id for the form control
   const issueId = issue ? `${questionId}-issue` : undefined;
+  const invalid = issue != null;
+  const issueClass = issue?.severity === "warning" ? "warn" : "todo";
 
   return (
     <div className="question" id={questionId}>
@@ -40,7 +42,7 @@ export default function QuestionField({ question, answer, template, disabled, is
               disabled={disabled}
               onChange={(e) => onChange({ text: e.target.value })}
               aria-describedby={issueId}
-              aria-invalid={issue !== null && issue.startsWith("⚠")}
+              aria-invalid={invalid}
             />
           </label>
         )}
@@ -55,7 +57,7 @@ export default function QuestionField({ question, answer, template, disabled, is
               disabled={disabled}
               onChange={(e) => onChange({ text: e.target.value })}
               aria-describedby={issueId}
-              aria-invalid={issue !== null && issue.startsWith("⚠")}
+              aria-invalid={invalid}
             />
           </label>
         )}
@@ -69,7 +71,7 @@ export default function QuestionField({ question, answer, template, disabled, is
               disabled={disabled}
               onChange={(e) => onChange({ text: e.target.value })}
               aria-describedby={issueId}
-              aria-invalid={issue !== null && issue.startsWith("⚠")}
+              aria-invalid={invalid}
             >
               <option value="">— выберите —</option>
               {options.map((option) => (
@@ -93,6 +95,7 @@ export default function QuestionField({ question, answer, template, disabled, is
                   onChange({ selections: e.target.value ? [e.target.value] : null, text: value })
                 }
                 aria-describedby={issueId}
+                aria-invalid={invalid}
               >
                 <option value="">— выберите —</option>
                 {options.map((option) => (
@@ -112,6 +115,7 @@ export default function QuestionField({ question, answer, template, disabled, is
                 disabled={disabled}
                 onChange={(e) => onChange({ text: e.target.value, selections: answer?.selections ?? null })}
                 aria-describedby={issueId}
+                aria-invalid={invalid}
               />
             </label>
           </div>
@@ -137,6 +141,7 @@ export default function QuestionField({ question, answer, template, disabled, is
                     });
                   }}
                   aria-describedby={issueId}
+                  aria-invalid={invalid}
                 >
                   <option value="">{index === 0 ? "— основная область —" : "— ещё область —"}</option>
                   {options.map((option) => (
@@ -152,8 +157,8 @@ export default function QuestionField({ question, answer, template, disabled, is
       </div>
 
       {issue && (
-        <div id={issueId} className={issue.startsWith("⚠") ? "warn" : "todo"} role="alert">
-          {issue}
+        <div id={issueId} className={issueClass} role="alert">
+          {issue.message}
         </div>
       )}
     </div>
