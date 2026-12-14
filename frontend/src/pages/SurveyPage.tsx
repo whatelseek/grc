@@ -309,17 +309,26 @@ export default function SurveyPage() {
     return { done, total: required.length, warning };
   }
 
+  const showEveryPart = user?.role === "admin";
+
   function selectPart(partNumber: number) {
     const next = new URLSearchParams(searchParams);
     next.set("part", String(partNumber));
-    navigate({ pathname: location.pathname, search: `?${next.toString()}`, hash: "" });
+    navigate({
+      pathname: location.pathname,
+      search: `?${next.toString()}`,
+      hash: showEveryPart ? `part-${partNumber}` : "",
+    });
+    if (showEveryPart) {
+      window.requestAnimationFrame(() => {
+        document.getElementById(`part-${partNumber}`)?.scrollIntoView({ block: "start" });
+      });
+    }
   }
 
   const saveStatusText = saving === "saving" ? "Сохранение…" : saving === "saved" ? "Сохранено" : saving === "error" ? "Ошибка сохранения" : "";
   const statusIndex = STATUS_STEPS.indexOf(survey.status);
-  const activeQuestions = questionsByPart.get(activePart) ?? [];
-  const activeMatrices = template.matrices.filter((matrix) => matrix.part === activePart);
-  const activePartMeta = template.parts.find((part) => part.number === activePart);
+  const visibleParts = showEveryPart ? template.parts : template.parts.filter((part) => part.number === activePart);
 
   return (
     <div className="page survey">
@@ -411,43 +420,47 @@ export default function SurveyPage() {
           )}
         </div>
 
-        <section className="part">
-          <h2>
-            {activePartMeta?.title}
-            {activePart === 6 && <span className="part-role"> · ИТ-владелец</span>}
-          </h2>
-          {activePart === 5 && (
-            <p className="muted">Здесь вводятся MTPD, RTO и RPO. Выберите срок в списке у каждого пункта.</p>
-          )}
-          {activePart === 6 && (
-            <p className="muted">Здесь вводятся текущие RTO и RPO: как система восстанавливается сейчас.</p>
-          )}
+        {visibleParts.map((part) => (
+          <section className="part" id={`part-${part.number}`} key={part.number}>
+            <h2>
+              {part.title}
+              {part.number === 6 && <span className="part-role"> · ИТ-владелец</span>}
+            </h2>
+            {part.number === 5 && (
+              <p className="muted">Здесь вводятся MTPD, RTO и RPO. Выберите срок в списке у каждого пункта.</p>
+            )}
+            {part.number === 6 && (
+              <p className="muted">Здесь вводятся текущие RTO и RPO: как система восстанавливается сейчас.</p>
+            )}
 
-          {activeQuestions.map((question) => (
-            <div className="card" key={question.code}>
-              <QuestionField
-                question={question}
-                answer={answers.get(question.code)}
-                template={template}
-                disabled={readOnly}
-                issue={issues.get(question.code) ?? null}
-                onChange={(patch) => queue(question.code, patch)}
-              />
-            </div>
-          ))}
+            {(questionsByPart.get(part.number) ?? []).map((question) => (
+              <div className="card" key={question.code}>
+                <QuestionField
+                  question={question}
+                  answer={answers.get(question.code)}
+                  template={template}
+                  disabled={readOnly}
+                  issue={issues.get(question.code) ?? null}
+                  onChange={(patch) => queue(question.code, patch)}
+                />
+              </div>
+            ))}
 
-          {activeMatrices.map((matrix) => (
-            <DamageMatrix
-              key={`${matrix.part}-${matrix.damage_type}`}
-              matrix={matrix}
-              levels={template.levels}
-              answers={answers}
-              issues={issues}
-              disabled={readOnly}
-              onChange={(code, level) => queue(code, { level })}
-            />
-          ))}
-        </section>
+            {template.matrices
+              .filter((matrix) => matrix.part === part.number)
+              .map((matrix) => (
+                <DamageMatrix
+                  key={`${matrix.part}-${matrix.damage_type}`}
+                  matrix={matrix}
+                  levels={template.levels}
+                  answers={answers}
+                  issues={issues}
+                  disabled={readOnly}
+                  onChange={(code, level) => queue(code, { level })}
+                />
+              ))}
+          </section>
+        ))}
       </div>
 
       <ResultPanel result={survey.result} template={template} answers={answers} codePart={codePart} />

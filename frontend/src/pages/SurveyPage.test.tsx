@@ -105,6 +105,7 @@ describe("BIA worksheet redesign", () => {
   afterEach(() => cleanup());
 
   beforeEach(() => {
+    user.role = "consultant";
     vi.mocked(api.get).mockImplementation((path: string) => {
       if (path === "/template") return Promise.resolve(template);
       if (path === "/surveys/s1") return Promise.resolve(survey);
@@ -133,6 +134,14 @@ describe("BIA worksheet redesign", () => {
     expect(await screen.findByRole("combobox", { name: /Как быстро/ })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Имя" })).not.toBeInTheDocument();
     expect(screen.queryByText("вес 0.30")).not.toBeInTheDocument();
+  });
+
+  it("shows every part to an admin, including the RTO fields other roles open separately", async () => {
+    user.role = "admin";
+    renderSurvey();
+    expect(await screen.findByRole("textbox", { name: "Имя" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Текущий RTO/ })).toBeInTheDocument();
+    expect(screen.getByText("вес 0.30")).toBeInTheDocument();
   });
 
   it("restores the part from the URL and keeps every issue reachable", async () => {
